@@ -1057,7 +1057,7 @@ fun MonitorScreen(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it },
-                    label = { Text(if (isId) "Masukkan PIN lokal" else "Enter local PIN") },
+                    label = { Text(if (isId) "PIN lokal (default: 0000)" else "Local PIN (default: 0000)") },
                     singleLine = true
                 )
             },

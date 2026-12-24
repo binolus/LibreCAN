@@ -61,8 +61,10 @@ data class AppUiState(
 class BleManager(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val pinPrefs = context.getSharedPreferences("librecan_pins", Context.MODE_PRIVATE)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
+    private var autoLoginSent = false
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -213,6 +215,7 @@ class BleManager(private val context: Context) {
     }
 
     private fun onReadyHandshake() {
+        autoLoginSent = false
         _state.update { it.copy(connectionState = ConnectionState.READY, connectionError = null) }
         log("BLE ready, sending A0EE + EE")
         enqueueHex(CanProtocol.Commands.HANDSHAKE_AUTH)
@@ -308,7 +311,14 @@ class BleManager(private val context: Context) {
     // --- Outgoing control actions (blocked when Read-Only Lock is active) ---
 
     fun loginDevice(pin: String) {
-        enqueueHex(CanProtocol.Commands.loginPassword(pin))
+        val clean = pin.trim()
+        if (clean.isEmpty()) return
+        val devId = _state.value.deviceInfo.deviceId.uppercase()
+        if (devId.isNotEmpty()) {
+            pinPrefs.edit().putString(devId, clean).apply()
+        }
+        enqueueHex(CanProtocol.Commands.loginPassword(clean))
+        enqueueHex(CanProtocol.Commands.POLL_PRESETS_1_2)
     }
 
     fun setPowerOutput(enable: Boolean): Boolean {
@@ -514,6 +524,18 @@ class BleManager(private val context: Context) {
 
             is DecodedFrame.Info -> {
                 _state.update { it.copy(deviceInfo = decoded.info) }
+                // Auto-login with saved PIN or factory default "0000" (matches original app ALogin flow)
+                if (!autoLoginSent) {
+                    autoLoginSent = true
+                    val devId = decoded.info.deviceId.uppercase()
+                    val savedPin = if (devId.isNotEmpty()) {
+                        pinPrefs.getString(devId, "0000") ?: "0000"
+                    } else "0000"
+                    log("Auto-login using PIN for $devId")
+                    enqueueHex(CanProtocol.Commands.loginPassword(savedPin))
+                    enqueueHex(CanProtocol.Commands.POLL_PRESETS_1_2)
+                    enqueueHex(CanProtocol.Commands.POLL_PRESETS_3_4)
+                }
             }
 
             is DecodedFrame.Config -> {
