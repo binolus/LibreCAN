@@ -153,6 +153,64 @@ class CanProtocolTest {
     }
 
     @Test
+    fun decodeConfigFrame_parsesVerifiedOffsetsAndNewCommands() {
+        val buf = ByteBuffer.allocate(180).order(ByteOrder.LITTLE_ENDIAN)
+        buf.put(0, 0xFF.toByte())
+        buf.put(1, 1.toByte())  // loggedIn
+        buf.put(12, 6.toByte()) // UFS temp accel
+        buf.put(13, 80.toByte()) // LFS initial fan
+        buf.put(14, 15.toByte()) // AFS current accel (1.5)
+        buf.put(15, 10.toByte()) // UHQ soft start seconds
+        buf.put(24, 240.toByte()) // MFS max fan
+        buf.put(31, 3.toByte()) // active slot 3
+        buf.put(38, 1.toByte()) // silent enabled
+        buf.put(39, 120.toByte()) // silent max fan
+        buf.put(41, 14.toByte()) // silent max current
+
+        val base = 51
+        buf.putFloat(base + 0, 72.0f)
+        buf.putFloat(base + 4, 10.0f)
+        buf.putFloat(base + 16, 84.0f)
+        buf.putFloat(base + 20, 20.0f)
+        buf.putFloat(base + 32, 81.0f) // twoStageV
+        buf.putFloat(base + 36, 8.0f)  // twoStageA
+        buf.putFloat(base + 40, 2700f) // maxPowerW
+        buf.putFloat(base + 64, 8.0f)  // minCurrent (Me)
+        buf.putFloat(base + 68, 30.0f) // maxCurrent (ye)
+        buf.putFloat(base + 72, 72.0f) // minVoltage (Ge)
+        buf.putFloat(base + 76, 90.0f) // maxVoltage (Ne)
+        buf.putFloat(base + 104, 15f)  // delayShutdownMin
+
+        val decoded = CanProtocol.decode(buf.array()) as DecodedFrame.Config
+        assertTrue(decoded.loggedIn)
+        assertEquals(3, decoded.activeSlot)
+        assertEquals(72.0f, decoded.presets[0].voltage, 0.01f)
+        assertEquals(84.0f, decoded.presets[2].voltage, 0.01f)
+        assertEquals(72.0f, decoded.limits!!.minVoltage, 0.01f)
+        assertEquals(90.0f, decoded.limits!!.maxVoltage, 0.01f)
+        assertEquals(8.0f, decoded.limits!!.minCurrent, 0.01f)
+        assertEquals(30.0f, decoded.limits!!.maxCurrent, 0.01f)
+        assertEquals(81.0f, decoded.twoStageVoltage, 0.01f)
+        assertEquals(8.0f, decoded.twoStageCurrent, 0.01f)
+        assertEquals(10, decoded.softStartSec)
+        assertEquals(15, decoded.delayShutdownMin)
+        assertEquals(80, decoded.fanInitialSpeed)
+        assertEquals(240, decoded.fanMaxSpeed)
+        assertEquals(6, decoded.fanTempAccel)
+        assertEquals(1.5f, decoded.fanCurrentAccel, 0.01f)
+        assertTrue(decoded.silentEnabled)
+        assertEquals(120, decoded.silentMaxFan)
+        assertEquals(14, decoded.silentMaxCurrent)
+
+        assertEquals("F9610A", CanProtocol.Commands.setSoftStartSeconds(10)[0])
+        assertEquals("F96100", CanProtocol.Commands.setSoftStartSeconds(0)[0])
+        assertEquals("F96550", CanProtocol.Commands.setFanInitialSpeed(80)[0])
+        assertEquals("F9C5F0", CanProtocol.Commands.setFanMaxSpeed(240)[0])
+        assertEquals("F96306", CanProtocol.Commands.setFanTempAccel(6)[0])
+        assertEquals("F9640F", CanProtocol.Commands.setFanCurrentAccel(1.5f)[0])
+    }
+
+    @Test
     fun csvExport_formatsHeaderAndRows() {
         val csv = LocalHistoryCsv.toCsv(
             listOf(

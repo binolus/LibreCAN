@@ -60,7 +60,6 @@ fun ScannerScreen(
     lang: AppLang,
     onScanClick: () -> Unit,
     onDeviceClick: (ScannedDevice) -> Unit,
-    onDemoClick: () -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -93,7 +92,7 @@ fun ScannerScreen(
             }
         }
 
-        if (state.connectionState == ConnectionState.READY || state.connectionState == ConnectionState.SIMULATING) {
+        if (state.connectionState == ConnectionState.READY) {
             item {
                 Row(
                     modifier = Modifier
@@ -106,11 +105,7 @@ fun ScannerScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (state.connectionState == ConnectionState.SIMULATING) {
-                                if (isId) "Simulasi aktif" else "Simulator active"
-                            } else {
-                                if (isId) "Terhubung" else "Connected"
-                            },
+                            text = if (isId) "Terhubung" else "Connected",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.accent,
                             fontWeight = FontWeight.SemiBold
@@ -140,44 +135,27 @@ fun ScannerScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Button(
+                onClick = onScanClick,
+                shape = RoundedCornerShape(100.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = c.accent,
+                    contentColor = c.onAccent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
-                Button(
-                    onClick = onScanClick,
-                    shape = RoundedCornerShape(100.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = c.accent,
-                        contentColor = c.onAccent
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    if (state.scanning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = c.onAccent
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (isId) "Memindai..." else "Scanning...")
-                    } else {
-                        Text(if (isId) "Pindai Perangkat" else "Scan Devices")
-                    }
-                }
-                OutlinedButton(
-                    onClick = onDemoClick,
-                    shape = RoundedCornerShape(100.dp),
-                    border = BorderStroke(1.dp, c.ink),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text(
-                        text = if (isId) "Mode Demo" else "Demo Mode",
-                        color = c.ink,
-                        style = MaterialTheme.typography.labelLarge
+                if (state.scanning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = c.onAccent
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isId) "Memindai..." else "Scanning...")
+                } else {
+                    Text(if (isId) "Pindai Perangkat" else "Scan Devices")
                 }
             }
         }
@@ -231,9 +209,9 @@ fun ScannerScreen(
                     )
                     Text(
                         text = if (isId) {
-                            "Tekan Pindai Perangkat atau coba Mode Demo (72-90V / 8-30A) tanpa hardware."
+                            "Pastikan charger menyala lalu tekan Pindai Perangkat."
                         } else {
-                            "Tap Scan Devices or open Demo Mode (72-90V / 8-30A) without hardware."
+                            "Make sure the charger is powered on and tap Scan Devices."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkSecondary
@@ -324,24 +302,35 @@ fun MonitorScreen(
     onSetOutput: (Boolean) -> Unit,
     onSetPreset: (Int, Float, Float) -> Unit,
     onSetPowerLimit: (Float) -> Unit,
-    onSetSilent: (Boolean) -> Unit,
+    onSetTwoStage: (Boolean, Float, Float) -> Unit,
+    onSetSoftStart: (Int) -> Unit,
     onSetDelayShutdown: (Int) -> Unit,
+    onSetSilent: (Boolean) -> Unit,
+    onSetSilentMaxFan: (Int) -> Unit,
+    onSetSilentMaxCurrent: (Int) -> Unit,
+    onSetFanInitial: (Int) -> Unit,
+    onSetFanMax: (Int) -> Unit,
+    onSetFanTempAccel: (Int) -> Unit,
+    onSetFanCurrentAccel: (Float) -> Unit,
     onLoginPin: (String) -> Unit,
     onRefreshConfig: () -> Unit,
-    onToggleDemoFault: () -> Unit,
     onGoScanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalLibreCanColors.current
     val isId = lang == AppLang.ID
     val t = state.telemetry
-    val isConnected = state.connectionState == ConnectionState.READY || state.connectionState == ConnectionState.SIMULATING
+    val cfg = state.config
+    val isConnected = state.connectionState == ConnectionState.READY
 
     var confirmOutputTarget by remember { mutableStateOf<Boolean?>(null) }
     var editSlot by remember { mutableStateOf<Int?>(null) }
     var showPowerDialog by remember { mutableStateOf(false) }
+    var showTwoStageDialog by remember { mutableStateOf(false) }
+    var showSoftStartDialog by remember { mutableStateOf(false) }
     var showDelayDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var fanDialog by remember { mutableStateOf<FanDialogType?>(null) }
 
     if (!isConnected) {
         Column(
@@ -360,9 +349,9 @@ fun MonitorScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = if (isId) {
-                    "Pilih perangkat CAN_ dari tab Perangkat atau aktifkan Mode Demo untuk melihat telemetri."
+                    "Pilih perangkat CAN_ dari tab Perangkat untuk mulai memantau dan mengatur charger."
                 } else {
-                    "Pick a CAN_ device in the Devices tab or start Demo Mode to inspect telemetry."
+                    "Pick a CAN_ device in the Devices tab to monitor and configure your charger."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.inkSecondary
@@ -409,7 +398,7 @@ fun MonitorScreen(
                     )
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val activeColor = if (t.outputOn) c.ok else c.inkTertiary
@@ -434,20 +423,59 @@ fun MonitorScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    if (state.connectionState == ConnectionState.READY) {
-                        TextButton(
-                            onClick = onRefreshConfig,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier.height(44.dp)
-                        ) {
-                            Text(
-                                text = if (isId) "Segarkan" else "Sync",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.accent,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    TextButton(
+                        onClick = onRefreshConfig,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(44.dp)
+                    ) {
+                        Text(
+                            text = if (isId) "Segarkan" else "Sync",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.accent,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
+                }
+            }
+        }
+
+        // PIN lock reminder when charger has not confirmed login yet
+        if (!cfg.loggedIn) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.panel)
+                        .border(1.dp, c.warn, RoundedCornerShape(8.dp))
+                        .clickable { showPinDialog = true }
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Perangkat belum terbuka (PIN)" else "Device locked (PIN needed)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.warn,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (isId) {
+                                "Masukkan PIN agar perubahan preset & pengaturan diterima charger."
+                            } else {
+                                "Enter the device PIN so the charger accepts preset and config writes."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Text(
+                        text = if (isId) "Buka" else "Unlock",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -538,7 +566,7 @@ fun MonitorScreen(
             }
         }
 
-        // Secondary readings grid (flat hairline rows, no nested boxes)
+        // Secondary readings
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 InfoRow(
@@ -635,14 +663,13 @@ fun MonitorScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = c.ink
                 )
-                val rows = state.config.presets.chunked(2)
-                rows.forEach { pair ->
+                cfg.presets.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { slot ->
-                            val selected = slot.index == state.config.activeSlot
+                            val selected = slot.index == cfg.activeSlot
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -678,9 +705,15 @@ fun MonitorScreen(
             }
         }
 
-        // Quick parameter controls
+        // Charging protections & modes (Power limit, Two-Stage, Soft Start, Delay Shutdown)
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (isId) "Mode Pengisian" else "Charging Modes",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.ink,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
                 ActionRow(
                     title = if (isId) "Batas Daya" else "Power Limit",
                     value = "${state.powerLimitW.toInt()} W",
@@ -688,40 +721,101 @@ fun MonitorScreen(
                     onClick = { showPowerDialog = true }
                 )
                 HorizontalDivider(color = c.divider)
+                val twoStageOn = cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f
                 ActionRow(
-                    title = if (isId) "Mode Hening" else "Silent Mode",
-                    value = if (state.silentEnabled) (if (isId) "Aktif" else "On") else (if (isId) "Mati" else "Off"),
+                    title = if (isId) "Two-Stage (2 Tahap)" else "Two-Stage Charge",
+                    value = if (twoStageOn) {
+                        "%.1f V / %.1f A".format(Locale.US, cfg.twoStageVoltage, cfg.twoStageCurrent)
+                    } else (if (isId) "Mati" else "Off"),
                     enabled = !state.readOnlyLock,
-                    onClick = { onSetSilent(!state.silentEnabled) }
+                    onClick = { showTwoStageDialog = true }
+                )
+                HorizontalDivider(color = c.divider)
+                ActionRow(
+                    title = if (isId) "Soft Start" else "Soft Start",
+                    value = if (cfg.softStartSec > 0) "${cfg.softStartSec} s" else (if (isId) "Mati" else "Off"),
+                    enabled = !state.readOnlyLock,
+                    onClick = { showSoftStartDialog = true }
                 )
                 HorizontalDivider(color = c.divider)
                 ActionRow(
                     title = if (isId) "Tunda Mati" else "Delay Shutdown",
-                    value = if (state.delayShutdownMin > 0) "${state.delayShutdownMin} min" else (if (isId) "Nonaktif" else "Off"),
+                    value = if (cfg.delayShutdownMin > 0) "${cfg.delayShutdownMin} min" else (if (isId) "Nonaktif" else "Off"),
                     enabled = !state.readOnlyLock,
                     onClick = { showDelayDialog = true }
                 )
                 HorizontalDivider(color = c.divider)
                 ActionRow(
                     title = if (isId) "PIN Perangkat" else "Device PIN",
-                    value = if (state.config.loggedIn) (if (isId) "Terbuka" else "Unlocked") else (if (isId) "Masukkan" else "Enter"),
+                    value = if (cfg.loggedIn) (if (isId) "Terbuka" else "Unlocked") else (if (isId) "Masukkan" else "Enter"),
                     enabled = true,
                     onClick = { showPinDialog = true }
                 )
-                if (state.connectionState == ConnectionState.SIMULATING) {
-                    HorizontalDivider(color = c.divider)
-                    ActionRow(
-                        title = if (isId) "Uji Peringatan Fault" else "Test Fault Banner",
-                        value = if (state.activeFaults.isNotEmpty()) (if (isId) "Matikan" else "Clear") else (if (isId) "Picu" else "Trigger"),
-                        enabled = true,
-                        onClick = onToggleDemoFault
-                    )
-                }
+            }
+        }
+
+        // Fan curve & silent mode
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (isId) "Kurva Kipas & Mode Hening" else "Fan Curve & Silent Mode",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.ink,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+                ActionRow(
+                    title = if (isId) "Mode Hening" else "Silent Mode",
+                    value = if (cfg.silentEnabled) (if (isId) "Aktif" else "On") else (if (isId) "Mati" else "Off"),
+                    enabled = !state.readOnlyLock,
+                    onClick = { onSetSilent(!cfg.silentEnabled) }
+                )
+                HorizontalDivider(color = c.divider)
+                ActionRow(
+                    title = if (isId) "Maks Kipas Mode Hening" else "Silent Max Fan",
+                    value = "${cfg.silentMaxFan} (50..200)",
+                    enabled = !state.readOnlyLock,
+                    onClick = { fanDialog = FanDialogType.SILENT_MAX_FAN }
+                )
+                HorizontalDivider(color = c.divider)
+                ActionRow(
+                    title = if (isId) "Maks Arus Mode Hening" else "Silent Max Current",
+                    value = "${cfg.silentMaxCurrent} A",
+                    enabled = !state.readOnlyLock,
+                    onClick = { fanDialog = FanDialogType.SILENT_MAX_CURRENT }
+                )
+                HorizontalDivider(color = c.divider)
+                ActionRow(
+                    title = if (isId) "Kipas Awal (LFS)" else "Initial Fan (LFS)",
+                    value = "${cfg.fanInitialSpeed} (20..200)",
+                    enabled = !state.readOnlyLock,
+                    onClick = { fanDialog = FanDialogType.INITIAL_SPEED }
+                )
+                HorizontalDivider(color = c.divider)
+                ActionRow(
+                    title = if (isId) "Kipas Maksimum (MFS)" else "Max Fan (MFS)",
+                    value = "${cfg.fanMaxSpeed} (200..255)",
+                    enabled = !state.readOnlyLock,
+                    onClick = { fanDialog = FanDialogType.MAX_SPEED }
+                )
+                HorizontalDivider(color = c.divider)
+                ActionRow(
+                    title = if (isId) "Akselerasi Suhu (UFS)" else "Temp Accel (UFS)",
+                    value = "${cfg.fanTempAccel} (2..20)",
+                    enabled = !state.readOnlyLock,
+                    onClick = { fanDialog = FanDialogType.TEMP_ACCEL }
+                )
+                HorizontalDivider(color = c.divider)
+                ActionRow(
+                    title = if (isId) "Akselerasi Arus (AFS)" else "Current Accel (AFS)",
+                    value = "%.1f (0.1..3.0)".format(Locale.US, cfg.fanCurrentAccel),
+                    enabled = !state.readOnlyLock,
+                    onClick = { fanDialog = FanDialogType.CURRENT_ACCEL }
+                )
             }
         }
     }
 
-    // --- Confirmation & Parameter Dialogs ---
+    // --- Dialogs ---
 
     confirmOutputTarget?.let { target ->
         AlertDialog(
@@ -742,21 +836,17 @@ fun MonitorScreen(
                 Button(onClick = {
                     onSetOutput(target)
                     confirmOutputTarget = null
-                }) {
-                    Text(if (isId) "Konfirmasi" else "Confirm")
-                }
+                }) { Text(if (isId) "Konfirmasi" else "Confirm") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmOutputTarget = null }) {
-                    Text(if (isId) "Batal" else "Cancel")
-                }
+                TextButton(onClick = { confirmOutputTarget = null }) { Text(if (isId) "Batal" else "Cancel") }
             }
         )
     }
 
     editSlot?.let { slotIdx ->
-        val slot = state.config.presets.firstOrNull { it.index == slotIdx }
-        val limits = state.config.limits
+        val slot = cfg.presets.firstOrNull { it.index == slotIdx }
+        val limits = cfg.limits
         var vText by remember(slotIdx) { mutableStateOf("%.1f".format(Locale.US, slot?.voltage ?: limits.minVoltage)) }
         var aText by remember(slotIdx) { mutableStateOf("%.1f".format(Locale.US, slot?.current ?: limits.minCurrent)) }
         AlertDialog(
@@ -764,17 +854,6 @@ fun MonitorScreen(
             title = { Text("Preset $slotIdx") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (state.connectionState == ConnectionState.SIMULATING) {
-                        Text(
-                            text = if (isId) {
-                                "Mode Demo: hanya mengatur output simulasi, preset asli tidak diubah."
-                            } else {
-                                "Demo Mode: only adjusts simulated output; saved presets stay untouched."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.warn
-                        )
-                    }
                     OutlinedTextField(
                         value = vText,
                         onValueChange = { vText = it },
@@ -797,14 +876,10 @@ fun MonitorScreen(
                     val a = aText.toFloatOrNull() ?: slot?.current ?: limits.minCurrent
                     onSetPreset(slotIdx, v, a)
                     editSlot = null
-                }) {
-                    Text(if (isId) "Terapkan" else "Apply")
-                }
+                }) { Text(if (isId) "Terapkan" else "Apply") }
             },
             dismissButton = {
-                TextButton(onClick = { editSlot = null }) {
-                    Text(if (isId) "Batal" else "Cancel")
-                }
+                TextButton(onClick = { editSlot = null }) { Text(if (isId) "Batal" else "Cancel") }
             }
         )
     }
@@ -818,7 +893,7 @@ fun MonitorScreen(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("300..${state.config.limits.maxPowerW.toInt()} W") },
+                    label = { Text("300..${cfg.limits.maxPowerW.toInt()} W") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
@@ -835,8 +910,120 @@ fun MonitorScreen(
         )
     }
 
+    if (showTwoStageDialog) {
+        val limits = cfg.limits
+        val active = cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f
+        var enabled by remember { mutableStateOf(active) }
+        var vText by remember {
+            mutableStateOf("%.1f".format(Locale.US, if (cfg.twoStageVoltage > 0f) cfg.twoStageVoltage else (limits.maxVoltage - 3f)))
+        }
+        var aText by remember {
+            mutableStateOf("%.1f".format(Locale.US, if (cfg.twoStageCurrent > 0f) cfg.twoStageCurrent else 10f))
+        }
+        AlertDialog(
+            onDismissRequest = { showTwoStageDialog = false },
+            title = { Text(if (isId) "Two-Stage Charging" else "Two-Stage Charging") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isId) {
+                            "Tahap 1 memakai preset aktif. Setelah tahap 1 selesai, charger otomatis turun ke tegangan & arus tahap 2 (float/top-off)."
+                        } else {
+                            "Stage 1 uses the active preset. Once finished, the charger automatically switches to stage 2 voltage and current (float/top-off)."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(if (isId) "Aktifkan Two-Stage" else "Enable Two-Stage", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    }
+                    OutlinedTextField(
+                        value = vText,
+                        onValueChange = { vText = it },
+                        enabled = enabled,
+                        label = { Text("${if (isId) "Tegangan Tahap 2" else "Stage 2 Voltage"} (${limits.minVoltage}..${limits.maxVoltage} V)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = aText,
+                        onValueChange = { aText = it },
+                        enabled = enabled,
+                        label = { Text("${if (isId) "Arus Tahap 2" else "Stage 2 Current"} (${limits.minCurrent}..${limits.maxCurrent} A)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val v = vText.toFloatOrNull() ?: limits.minVoltage
+                    val a = aText.toFloatOrNull() ?: limits.minCurrent
+                    onSetTwoStage(enabled, v, a)
+                    showTwoStageDialog = false
+                }) { Text(if (isId) "Simpan" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTwoStageDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
+
+    if (showSoftStartDialog) {
+        var enabled by remember { mutableStateOf(cfg.softStartSec > 0) }
+        var secText by remember { mutableStateOf((if (cfg.softStartSec > 0) cfg.softStartSec else 5).toString()) }
+        AlertDialog(
+            onDismissRequest = { showSoftStartDialog = false },
+            title = { Text("Soft Start") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isId) {
+                            "Menaikkan tegangan/arus secara bertahap saat output menyala untuk mengurangi lonjakan inrush."
+                        } else {
+                            "Ramps output gradually at turn-on to reduce inrush stress."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(if (isId) "Aktifkan Soft Start" else "Enable Soft Start", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    }
+                    OutlinedTextField(
+                        value = secText,
+                        onValueChange = { secText = it },
+                        enabled = enabled,
+                        label = { Text(if (isId) "Durasi (5..20 detik)" else "Duration (5..20 sec)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val s = if (enabled) (secText.toIntOrNull() ?: 5) else 0
+                    onSetSoftStart(s)
+                    showSoftStartDialog = false
+                }) { Text(if (isId) "Simpan" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSoftStartDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
+
     if (showDelayDialog) {
-        var text by remember { mutableStateOf(state.delayShutdownMin.toString()) }
+        var text by remember { mutableStateOf(cfg.delayShutdownMin.toString()) }
         AlertDialog(
             onDismissRequest = { showDelayDialog = false },
             title = { Text(if (isId) "Tunda Mati (menit)" else "Delay Shutdown (min)") },
@@ -885,7 +1072,79 @@ fun MonitorScreen(
             }
         )
     }
+
+    fanDialog?.let { kind ->
+        val (title, hint, initial, isDecimal) = when (kind) {
+            FanDialogType.INITIAL_SPEED -> FanDialogSpec(
+                if (isId) "Kipas Awal (LFS)" else "Initial Fan Speed (LFS)",
+                "20..200", cfg.fanInitialSpeed.toString(), false
+            )
+            FanDialogType.MAX_SPEED -> FanDialogSpec(
+                if (isId) "Kipas Maksimum (MFS)" else "Max Fan Speed (MFS)",
+                "200..255", cfg.fanMaxSpeed.toString(), false
+            )
+            FanDialogType.TEMP_ACCEL -> FanDialogSpec(
+                if (isId) "Akselerasi Suhu (UFS)" else "Temp Acceleration (UFS)",
+                "2..20", cfg.fanTempAccel.toString(), false
+            )
+            FanDialogType.CURRENT_ACCEL -> FanDialogSpec(
+                if (isId) "Akselerasi Arus (AFS)" else "Current Acceleration (AFS)",
+                "0.1..3.0", "%.1f".format(Locale.US, cfg.fanCurrentAccel.coerceAtLeast(0.1f)), true
+            )
+            FanDialogType.SILENT_MAX_FAN -> FanDialogSpec(
+                if (isId) "Maks Kipas Mode Hening" else "Silent Max Fan",
+                "50..200", cfg.silentMaxFan.toString(), false
+            )
+            FanDialogType.SILENT_MAX_CURRENT -> FanDialogSpec(
+                if (isId) "Maks Arus Mode Hening" else "Silent Max Current",
+                "5..255 A", cfg.silentMaxCurrent.toString(), false
+            )
+        }
+        var valueText by remember(kind) { mutableStateOf(initial) }
+        AlertDialog(
+            onDismissRequest = { fanDialog = null },
+            title = { Text(title) },
+            text = {
+                OutlinedTextField(
+                    value = valueText,
+                    onValueChange = { valueText = it },
+                    label = { Text(hint) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (isDecimal) KeyboardType.Decimal else KeyboardType.Number
+                    ),
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    when (kind) {
+                        FanDialogType.INITIAL_SPEED -> valueText.toIntOrNull()?.let(onSetFanInitial)
+                        FanDialogType.MAX_SPEED -> valueText.toIntOrNull()?.let(onSetFanMax)
+                        FanDialogType.TEMP_ACCEL -> valueText.toIntOrNull()?.let(onSetFanTempAccel)
+                        FanDialogType.CURRENT_ACCEL -> valueText.toFloatOrNull()?.let(onSetFanCurrentAccel)
+                        FanDialogType.SILENT_MAX_FAN -> valueText.toIntOrNull()?.let(onSetSilentMaxFan)
+                        FanDialogType.SILENT_MAX_CURRENT -> valueText.toIntOrNull()?.let(onSetSilentMaxCurrent)
+                    }
+                    fanDialog = null
+                }) { Text(if (isId) "Simpan" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { fanDialog = null }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
 }
+
+private enum class FanDialogType {
+    INITIAL_SPEED, MAX_SPEED, TEMP_ACCEL, CURRENT_ACCEL, SILENT_MAX_FAN, SILENT_MAX_CURRENT
+}
+
+private data class FanDialogSpec(
+    val title: String,
+    val hint: String,
+    val initial: String,
+    val isDecimal: Boolean
+)
 
 @Composable
 fun HistorySettingsScreen(
@@ -930,7 +1189,6 @@ fun HistorySettingsScreen(
             }
         }
 
-        // Metric switcher
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -966,9 +1224,9 @@ fun HistorySettingsScreen(
                 metric = selectedMetric,
                 lineColor = c.accent,
                 emptyText = if (isId) {
-                    "Belum cukup data untuk grafik. Hubungkan charger atau jalankan Mode Demo."
+                    "Belum cukup data untuk grafik. Hubungkan charger terlebih dahulu."
                 } else {
-                    "Not enough samples yet. Connect a charger or start Demo Mode."
+                    "Not enough samples yet. Connect a charger first."
                 }
             )
         }

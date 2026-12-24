@@ -131,7 +131,19 @@ data class ConfigState(
         PresetSlot(3, 84.0f, 20.0f),
         PresetSlot(4, 88.0f, 30.0f)
     ),
-    val limits: ChargerLimits = ChargerLimits()
+    val limits: ChargerLimits = ChargerLimits(),
+    val twoStageVoltage: Float = 0f,
+    val twoStageCurrent: Float = 0f,
+    val softStartSec: Int = 0,
+    val delayShutdownMin: Int = 0,
+    val fanInitialSpeed: Int = 0,
+    val fanMaxSpeed: Int = 255,
+    val fanTempAccel: Int = 0,
+    val fanCurrentAccel: Float = 0f,
+    val silentEnabled: Boolean = false,
+    val silentMaxFan: Int = 100,
+    val silentMaxCurrentEnabled: Boolean = false,
+    val silentMaxCurrent: Int = 15
 )
 
 sealed class DecodedFrame {
@@ -149,8 +161,21 @@ sealed class DecodedFrame {
     data class Config(
         val loggedIn: Boolean,
         val deviceLangEn: Boolean,
+        val activeSlot: Int,
         val presets: List<PresetSlot>,
-        val limits: ChargerLimits?
+        val limits: ChargerLimits?,
+        val twoStageVoltage: Float,
+        val twoStageCurrent: Float,
+        val softStartSec: Int,
+        val delayShutdownMin: Int,
+        val fanInitialSpeed: Int,
+        val fanMaxSpeed: Int,
+        val fanTempAccel: Int,
+        val fanCurrentAccel: Float,
+        val silentEnabled: Boolean,
+        val silentMaxFan: Int,
+        val silentMaxCurrentEnabled: Boolean,
+        val silentMaxCurrent: Int
     ) : DecodedFrame()
     data class Unknown(val header: Int, val length: Int) : DecodedFrame()
 }
@@ -208,6 +233,8 @@ object CanProtocol {
         const val POLL_PRESETS_1_2 = "FF10"
         const val POLL_PRESETS_3_4 = "FF11"
         const val POLL_TWO_STAGE = "FF12"
+        const val POLL_FAN = "FF14"
+        const val POLL_SOFT_START = "FF15"
         const val POLL_DELAY_SHUTDOWN = "FF16"
 
         fun loginPassword(password: String, useFF: Boolean = false): String =
@@ -229,11 +256,31 @@ object CanProtocol {
         fun setSilentMode(enabled: Boolean): List<String> =
             listOf("F9E3" + encodeU8(if (enabled) 1 else 0), POLL_PRESETS_1_2)
 
-        fun setSilentMaxFan(percent: Int): List<String> =
-            listOf("F9E4" + encodeU8(percent.coerceIn(50, 200)), POLL_PRESETS_1_2)
+        fun setSilentMaxFan(value: Int): List<String> =
+            listOf("F9E4" + encodeU8(value.coerceIn(50, 200)), POLL_PRESETS_1_2)
+
+        fun setSilentMaxCurrentEnabled(enabled: Boolean): List<String> =
+            listOf("F9E5" + encodeU8(if (enabled) 1 else 0), POLL_PRESETS_1_2)
 
         fun setSilentMaxCurrent(amps: Int): List<String> =
             listOf("F9E6" + encodeU8(amps.coerceIn(5, 255)), POLL_PRESETS_1_2)
+
+        fun setFanTempAccel(value: Int): List<String> =
+            listOf("F963" + encodeU8(value.coerceIn(2, 20)), POLL_FAN)
+
+        fun setFanCurrentAccel(value: Float): List<String> =
+            listOf("F964" + encodeU8((value * 10f).roundToLong().toInt().coerceIn(1, 30)), POLL_FAN)
+
+        fun setFanInitialSpeed(value: Int): List<String> =
+            listOf("F965" + encodeU8(value.coerceIn(20, 200)), POLL_FAN)
+
+        fun setFanMaxSpeed(value: Int): List<String> =
+            listOf("F9C5" + encodeU8(value.coerceIn(200, 255)), POLL_FAN)
+
+        fun setSoftStartSeconds(seconds: Int): List<String> {
+            val clamped = if (seconds <= 0) 0 else seconds.coerceIn(5, 20)
+            return listOf("F961" + encodeU8(clamped), POLL_SOFT_START)
+        }
 
         fun setTwoStage(voltage: Float, current: Float): List<String> = listOf(
             "F858" + encodeFixed100(voltage.toDouble()),
@@ -370,12 +417,26 @@ object CanProtocol {
     }
 
     private fun decodeConfig(bytes: ByteArray, isFc: Boolean): DecodedFrame {
-        if (bytes.size < 10) return DecodedFrame.Unknown(if (isFc) 0xFC else 0xFF, bytes.size)
+        if (bytes.size < 16) return DecodedFrame.Unknown(if (isFc) 0xFC else 0xFF, bytes.size)
         val loggedIn = (bytes[1].toInt() and 0xFF) != 0
         val langEn = (bytes[5].toInt() and 0xFF) != 0
+        val fanTempAccel = bytes[12].toInt() and 0xFF
+        val fanInitial = bytes[13].toInt() and 0xFF
+        val fanCurrentAccel = (bytes[14].toInt() and 0xFF) / 10f
+        val softStartSec = bytes[15].toInt() and 0xFF
+        val fanMax = if (bytes.size > 24) bytes[24].toInt() and 0xFF else 255
+        val activeSlot = if (bytes.size > 31) bytes[31].toInt() and 0xFF else 0
+        val silentEnabled = bytes.size > 38 && (bytes[38].toInt() and 0xFF) != 0
+        val silentMaxFan = if (bytes.size > 39) bytes[39].toInt() and 0xFF else 100
+        val silentMaxCurEn = bytes.size > 40 && (bytes[40].toInt() and 0xFF) != 0
+        val silentMaxCur = if (bytes.size > 41) bytes[41].toInt() and 0xFF else 15
+
         val base = if (isFc) 56 else 51
         val presets = mutableListOf<PresetSlot>()
         var limits: ChargerLimits? = null
+        var twoStageV = 0f
+        var twoStageA = 0f
+        var delayMin = 0
 
         if (bytes.size >= base + 32) {
             val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -389,12 +450,19 @@ object CanProtocol {
                     )
                 )
             }
-            if (bytes.size >= base + 56) {
-                val minV = buf.getFloat(base + 32).cleanFinite()
-                val maxV = buf.getFloat(base + 36).cleanFinite()
+            if (bytes.size >= base + 40) {
+                twoStageV = buf.getFloat(base + 32).cleanFinite()
+                twoStageA = buf.getFloat(base + 36).cleanFinite()
+            }
+            // Verified FF/FC offsets from NewUI.js:
+            // +40 = maxPowerW (ve), +64 = minCurrent (Me), +68 = maxCurrent (ye),
+            // +72 = minVoltage (Ge), +76 = maxVoltage (Ne), +104 = delayShutdownMin (ua)
+            if (bytes.size >= base + 80) {
                 val maxW = buf.getFloat(base + 40).cleanFinite()
-                val minA = buf.getFloat(base + 48).cleanFinite()
-                val maxA = buf.getFloat(base + 52).cleanFinite()
+                val minA = buf.getFloat(base + 64).cleanFinite()
+                val maxA = buf.getFloat(base + 68).cleanFinite()
+                val minV = buf.getFloat(base + 72).cleanFinite()
+                val maxV = buf.getFloat(base + 76).cleanFinite()
                 if (maxV > minV && maxA > 0f) {
                     limits = ChargerLimits(
                         minVoltage = minV.coerceAtLeast(0f),
@@ -405,8 +473,29 @@ object CanProtocol {
                     )
                 }
             }
+            if (bytes.size >= base + 108) {
+                delayMin = buf.getFloat(base + 104).cleanFinite().toInt().coerceAtLeast(0)
+            }
         }
-        return DecodedFrame.Config(loggedIn, langEn, presets, limits)
+        return DecodedFrame.Config(
+            loggedIn = loggedIn,
+            deviceLangEn = langEn,
+            activeSlot = activeSlot,
+            presets = presets,
+            limits = limits,
+            twoStageVoltage = twoStageV,
+            twoStageCurrent = twoStageA,
+            softStartSec = softStartSec,
+            delayShutdownMin = delayMin,
+            fanInitialSpeed = fanInitial,
+            fanMaxSpeed = fanMax,
+            fanTempAccel = fanTempAccel,
+            fanCurrentAccel = fanCurrentAccel,
+            silentEnabled = silentEnabled,
+            silentMaxFan = silentMaxFan,
+            silentMaxCurrentEnabled = silentMaxCurEn,
+            silentMaxCurrent = silentMaxCur
+        )
     }
 
     private fun decodeAsciiSlice(bytes: ByteArray, from: Int, to: Int): String {

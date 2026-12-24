@@ -10,7 +10,8 @@ Built to replace bloated mini-app wrappers with a fast, transparent, telemetry-f
 - **72–90 V / 8–30 A live telemetry**: output V/A/W/efficiency, AC input V/A/W, temperatures, SOC, session Ah/Wh, and total kWh.
 - **Fault bitmask decoder**: human-readable Huawei `HW48XX` and ZTE `ZX48XX` warnings (never color-only) plus tab badge indicator.
 - **Safety-first UX**: Read-Only Safety Lock enabled by default on connect, confirmation dialog before output toggle, and bounded preset editing.
-- **Offline Demo Mode**: built-in simulator that never overwrites your existing presets or limits.
+- **Two-Stage Charging & Soft Start**: full `F858`/`F857` two-stage (bulk to float/top-off) controls and `F961` soft start (5–20 s ramp).
+- **Fan Curve & Silent Mode**: configure `LFS` initial speed, `MFS` max speed, `UFS` temp accel, `AFS` current accel, and Silent mode caps.
 - **Local history & CSV export**: in-memory session ring buffer (up to 360 samples) with line chart and Android SAF CSV export.
 - **Real-link style GitHub Auto-Update**: manual, user-triggered release checker with changelog timeline and animated download ring (no background polling, no telemetry).
 - **Light & Dark themes (WCAG AA) + ID/EN language switcher**.

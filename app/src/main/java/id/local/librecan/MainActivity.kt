@@ -256,10 +256,6 @@ class MainActivity : ComponentActivity() {
                                         bleManager.connect(it)
                                         currentTab = 1
                                     },
-                                    onDemoClick = {
-                                        bleManager.startSimulator()
-                                        currentTab = 1
-                                    },
                                     onDisconnect = { bleManager.disconnect() }
                                 )
 
@@ -270,11 +266,18 @@ class MainActivity : ComponentActivity() {
                                     onSetOutput = { bleManager.setPowerOutput(it) },
                                     onSetPreset = { s, v, a -> bleManager.setPreset(s, v, a) },
                                     onSetPowerLimit = { bleManager.setPowerLimit(it) },
-                                    onSetSilent = { bleManager.setSilentMode(it) },
+                                    onSetTwoStage = { en, v, a -> bleManager.setTwoStage(en, v, a) },
+                                    onSetSoftStart = { bleManager.setSoftStart(it) },
                                     onSetDelayShutdown = { bleManager.setDelayShutdown(it) },
+                                    onSetSilent = { bleManager.setSilentMode(it) },
+                                    onSetSilentMaxFan = { bleManager.setSilentMaxFan(it) },
+                                    onSetSilentMaxCurrent = { bleManager.setSilentMaxCurrent(it) },
+                                    onSetFanInitial = { bleManager.setFanInitialSpeed(it) },
+                                    onSetFanMax = { bleManager.setFanMaxSpeed(it) },
+                                    onSetFanTempAccel = { bleManager.setFanTempAccel(it) },
+                                    onSetFanCurrentAccel = { bleManager.setFanCurrentAccel(it) },
                                     onLoginPin = { bleManager.loginDevice(it) },
                                     onRefreshConfig = { bleManager.pollConfig() },
-                                    onToggleDemoFault = { bleManager.toggleDemoFault() },
                                     onGoScanner = { currentTab = 0 }
                                 )
 

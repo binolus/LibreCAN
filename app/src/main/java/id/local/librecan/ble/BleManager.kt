@@ -18,9 +18,7 @@ import android.os.Looper
 import id.local.librecan.data.HistorySample
 import id.local.librecan.data.LocalHistoryCsv
 import id.local.librecan.protocol.BleUuids
-import id.local.librecan.protocol.CanFamily
 import id.local.librecan.protocol.CanProtocol
-import id.local.librecan.protocol.ChargerLimits
 import id.local.librecan.protocol.ChargerTelemetry
 import id.local.librecan.protocol.ConfigState
 import id.local.librecan.protocol.DecodedFrame
@@ -32,7 +30,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.ArrayDeque
-import kotlin.math.sin
 
 data class ScannedDevice(
     val name: String,
@@ -42,7 +39,7 @@ data class ScannedDevice(
     val supported: Boolean
 )
 
-enum class ConnectionState { DISCONNECTED, CONNECTING, READY, SIMULATING }
+enum class ConnectionState { DISCONNECTED, CONNECTING, READY }
 
 data class AppUiState(
     val scanning: Boolean = false,
@@ -56,9 +53,7 @@ data class AppUiState(
     val config: ConfigState = ConfigState(),
     val activeFaults: List<FaultEntry> = emptyList(),
     val readOnlyLock: Boolean = true,
-    val silentEnabled: Boolean = false,
     val powerLimitW: Float = 2700f,
-    val delayShutdownMin: Int = 0,
     val history: List<HistorySample> = emptyList(),
     val lastLog: String = ""
 )
@@ -76,11 +71,6 @@ class BleManager(private val context: Context) {
     private var writeChar: BluetoothGattCharacteristic? = null
     private val txQueue = ArrayDeque<ByteArray>()
     private var txRunning = false
-    private var simTick = 0
-    private var simTargetV = 84.0f
-    private var simTargetA = 20.0f
-    private var simOutputOn = true
-    private var simInjectFault = false
     private var lastSampleMs = 0L
 
     private val deviceMap = linkedMapOf<String, ScannedDevice>()
@@ -103,12 +93,7 @@ class BleManager(private val context: Context) {
         }
 
         override fun onScanFailed(errorCode: Int) {
-            _state.update {
-                it.copy(
-                    scanning = false,
-                    scanError = "BLE scan error ($errorCode)"
-                )
-            }
+            _state.update { it.copy(scanning = false, scanError = "BLE scan error ($errorCode)") }
         }
     }
 
@@ -250,9 +235,7 @@ class BleManager(private val context: Context) {
         try {
             bt.bluetoothLeScanner?.startScan(null, settings, scanCallback)
             mainHandler.postDelayed({
-                if (_state.value.scanning) {
-                    stopScan()
-                }
+                if (_state.value.scanning) stopScan()
             }, 15_000L)
         } catch (e: Exception) {
             _state.update { it.copy(scanning = false, scanError = e.message ?: "Scan failed") }
@@ -270,7 +253,6 @@ class BleManager(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun connect(device: ScannedDevice) {
-        stopSimulator()
         stopScan()
         cleanupGatt()
         val btDevice = adapter?.getRemoteDevice(device.address)
@@ -292,7 +274,6 @@ class BleManager(private val context: Context) {
     }
 
     fun disconnect() {
-        stopSimulator()
         cleanupGatt()
         _state.update {
             it.copy(
@@ -327,20 +308,11 @@ class BleManager(private val context: Context) {
     // --- Outgoing control actions (blocked when Read-Only Lock is active) ---
 
     fun loginDevice(pin: String) {
-        if (_state.value.connectionState == ConnectionState.SIMULATING) {
-            _state.update { it.copy(config = it.config.copy(loggedIn = true), lastLog = "Demo login OK") }
-            return
-        }
         enqueueHex(CanProtocol.Commands.loginPassword(pin))
     }
 
     fun setPowerOutput(enable: Boolean): Boolean {
         if (_state.value.readOnlyLock) return false
-        if (_state.value.connectionState == ConnectionState.SIMULATING) {
-            simOutputOn = enable
-            _state.update { it.copy(lastLog = "Demo output -> ${if (enable) "ON" else "OFF"}") }
-            return true
-        }
         enqueueAll(CanProtocol.Commands.setPowerOutput(enable))
         return true
     }
@@ -350,51 +322,109 @@ class BleManager(private val context: Context) {
         val limits = _state.value.config.limits
         val v = voltage.coerceIn(limits.minVoltage, limits.maxVoltage)
         val a = current.coerceIn(limits.minCurrent, limits.maxCurrent)
-        if (_state.value.connectionState == ConnectionState.SIMULATING) {
-            simTargetV = v
-            simTargetA = a
-            _state.update { st ->
-                // Never overwrite saved presets during demo simulation
-                st.copy(lastLog = "Demo setpoint -> ${"%.1f".format(v)}V / ${"%.1f".format(a)}A (preset asli tidak diubah)")
+        val s = slot.coerceIn(1, 4)
+        enqueueAll(CanProtocol.Commands.setVoltageCurrent(s, v, a))
+        // Immediately reflect active selection and re-poll config from charger
+        _state.update { st ->
+            val updated = st.config.presets.map {
+                if (it.index == s) PresetSlot(s, v, a) else it
             }
-            return true
+            st.copy(
+                config = st.config.copy(activeSlot = s, presets = updated),
+                lastLog = "Sent A80$s ${"%.2f".format(v)}V / ${"%.2f".format(a)}A"
+            )
         }
-        enqueueAll(CanProtocol.Commands.setVoltageCurrent(slot, v, a))
         return true
     }
 
     fun setPowerLimit(watts: Float): Boolean {
         if (_state.value.readOnlyLock) return false
         val clamped = watts.coerceIn(300f, _state.value.config.limits.maxPowerW)
-        if (_state.value.connectionState == ConnectionState.SIMULATING) {
-            _state.update { it.copy(powerLimitW = clamped, lastLog = "Demo power limit -> ${clamped.toInt()}W") }
-            return true
-        }
         enqueueAll(CanProtocol.Commands.setPowerLimit(clamped))
         _state.update { it.copy(powerLimitW = clamped) }
         return true
     }
 
-    fun setSilentMode(enabled: Boolean): Boolean {
+    fun setTwoStage(enabled: Boolean, voltage: Float, current: Float): Boolean {
         if (_state.value.readOnlyLock) return false
-        if (_state.value.connectionState == ConnectionState.SIMULATING) {
-            _state.update { it.copy(silentEnabled = enabled, lastLog = "Demo silent -> $enabled") }
-            return true
+        val limits = _state.value.config.limits
+        val v = if (enabled) voltage.coerceIn(limits.minVoltage, limits.maxVoltage) else 0f
+        val a = if (enabled) current.coerceIn(limits.minCurrent, limits.maxCurrent) else 0f
+        enqueueAll(CanProtocol.Commands.setTwoStage(v, a))
+        _state.update {
+            it.copy(config = it.config.copy(twoStageVoltage = v, twoStageCurrent = a))
         }
-        enqueueAll(CanProtocol.Commands.setSilentMode(enabled))
-        _state.update { it.copy(silentEnabled = enabled) }
+        return true
+    }
+
+    fun setSoftStart(seconds: Int): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val clamped = if (seconds <= 0) 0 else seconds.coerceIn(5, 20)
+        enqueueAll(CanProtocol.Commands.setSoftStartSeconds(clamped))
+        _state.update { it.copy(config = it.config.copy(softStartSec = clamped)) }
         return true
     }
 
     fun setDelayShutdown(minutes: Int): Boolean {
         if (_state.value.readOnlyLock) return false
         val m = minutes.coerceIn(0, 600)
-        if (_state.value.connectionState == ConnectionState.SIMULATING) {
-            _state.update { it.copy(delayShutdownMin = m, lastLog = "Demo delay shutdown -> ${m}m") }
-            return true
-        }
         enqueueAll(CanProtocol.Commands.setDelayShutdownMinutes(m))
-        _state.update { it.copy(delayShutdownMin = m) }
+        _state.update { it.copy(config = it.config.copy(delayShutdownMin = m)) }
+        return true
+    }
+
+    fun setSilentMode(enabled: Boolean): Boolean {
+        if (_state.value.readOnlyLock) return false
+        enqueueAll(CanProtocol.Commands.setSilentMode(enabled))
+        _state.update { it.copy(config = it.config.copy(silentEnabled = enabled)) }
+        return true
+    }
+
+    fun setSilentMaxFan(value: Int): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val clamped = value.coerceIn(50, 200)
+        enqueueAll(CanProtocol.Commands.setSilentMaxFan(clamped))
+        _state.update { it.copy(config = it.config.copy(silentMaxFan = clamped)) }
+        return true
+    }
+
+    fun setSilentMaxCurrent(amps: Int): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val clamped = amps.coerceIn(5, 255)
+        enqueueAll(CanProtocol.Commands.setSilentMaxCurrent(clamped))
+        _state.update { it.copy(config = it.config.copy(silentMaxCurrent = clamped)) }
+        return true
+    }
+
+    fun setFanInitialSpeed(value: Int): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val clamped = value.coerceIn(20, 200)
+        enqueueAll(CanProtocol.Commands.setFanInitialSpeed(clamped))
+        _state.update { it.copy(config = it.config.copy(fanInitialSpeed = clamped)) }
+        return true
+    }
+
+    fun setFanMaxSpeed(value: Int): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val clamped = value.coerceIn(200, 255)
+        enqueueAll(CanProtocol.Commands.setFanMaxSpeed(clamped))
+        _state.update { it.copy(config = it.config.copy(fanMaxSpeed = clamped)) }
+        return true
+    }
+
+    fun setFanTempAccel(value: Int): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val clamped = value.coerceIn(2, 20)
+        enqueueAll(CanProtocol.Commands.setFanTempAccel(clamped))
+        _state.update { it.copy(config = it.config.copy(fanTempAccel = clamped)) }
+        return true
+    }
+
+    fun setFanCurrentAccel(value: Float): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val clamped = value.coerceIn(0.1f, 3.0f)
+        enqueueAll(CanProtocol.Commands.setFanCurrentAccel(clamped))
+        _state.update { it.copy(config = it.config.copy(fanCurrentAccel = clamped)) }
         return true
     }
 
@@ -402,11 +432,10 @@ class BleManager(private val context: Context) {
         if (_state.value.connectionState == ConnectionState.READY) {
             enqueueHex(CanProtocol.Commands.POLL_PRESETS_1_2)
             enqueueHex(CanProtocol.Commands.POLL_PRESETS_3_4)
+            enqueueHex(CanProtocol.Commands.POLL_TWO_STAGE)
+            enqueueHex(CanProtocol.Commands.POLL_FAN)
+            enqueueHex(CanProtocol.Commands.POLL_SOFT_START)
         }
-    }
-
-    fun toggleDemoFault() {
-        simInjectFault = !simInjectFault
     }
 
     // --- 100ms spaced TX queue (matches hardware UART/BLE pacing) ---
@@ -477,7 +506,7 @@ class BleManager(private val context: Context) {
                 _state.update {
                     it.copy(
                         telemetry = t,
-                        silentEnabled = t.silentMode,
+                        config = it.config.copy(silentEnabled = t.silentMode),
                         activeFaults = faults
                     )
                 }
@@ -493,8 +522,21 @@ class BleManager(private val context: Context) {
                         config = st.config.copy(
                             loggedIn = decoded.loggedIn,
                             deviceLangEn = decoded.deviceLangEn,
+                            activeSlot = if (decoded.activeSlot in 1..4) decoded.activeSlot else st.config.activeSlot,
                             presets = if (decoded.presets.isNotEmpty()) decoded.presets else st.config.presets,
-                            limits = decoded.limits ?: st.config.limits
+                            limits = decoded.limits ?: st.config.limits,
+                            twoStageVoltage = decoded.twoStageVoltage,
+                            twoStageCurrent = decoded.twoStageCurrent,
+                            softStartSec = decoded.softStartSec,
+                            delayShutdownMin = decoded.delayShutdownMin,
+                            fanInitialSpeed = decoded.fanInitialSpeed,
+                            fanMaxSpeed = decoded.fanMaxSpeed,
+                            fanTempAccel = decoded.fanTempAccel,
+                            fanCurrentAccel = decoded.fanCurrentAccel,
+                            silentEnabled = decoded.silentEnabled,
+                            silentMaxFan = decoded.silentMaxFan,
+                            silentMaxCurrentEnabled = decoded.silentMaxCurrentEnabled,
+                            silentMaxCurrent = decoded.silentMaxCurrent
                         )
                     )
                 }
@@ -514,111 +556,12 @@ class BleManager(private val context: Context) {
         }
     }
 
-    // --- Built-in offline Demo Simulator (preserves existing presets and limits) ---
-
-    fun startSimulator() {
-        stopScan()
-        cleanupGatt()
-        simTick = 0
-        val currentConfig = _state.value.config
-        val limits = currentConfig.limits
-        val activePreset = currentConfig.presets.firstOrNull { it.index == currentConfig.activeSlot }
-            ?: currentConfig.presets.firstOrNull()
-        simTargetV = (activePreset?.voltage ?: limits.minVoltage).coerceIn(limits.minVoltage, limits.maxVoltage)
-        simTargetA = (activePreset?.current ?: limits.minCurrent).coerceIn(limits.minCurrent, limits.maxCurrent)
-        simOutputOn = true
-        simInjectFault = false
-        lastSampleMs = 0L
-        _state.update {
-            it.copy(
-                connectionState = ConnectionState.SIMULATING,
-                connectedName = "CAN_DEMO_72_90V",
-                connectionError = null,
-                deviceInfo = DeviceInfo(
-                    deviceId = "8400D30001A2",
-                    canType = CanFamily.HW48XX.code,
-                    fwVersion = 6.12f,
-                    activationDate = "2026-12-24",
-                    isExtended = true
-                ),
-                // Keep existing config.presets and config.limits completely untouched
-                config = it.config.copy(loggedIn = true),
-                history = emptyList(),
-                activeFaults = emptyList(),
-                lastLog = "Simulator started (presets preserved)"
-            )
-        }
-        mainHandler.removeCallbacks(simRunnable)
-        mainHandler.post(simRunnable)
-    }
-
-    private fun stopSimulator() {
-        mainHandler.removeCallbacks(simRunnable)
-    }
-
-    private val simRunnable = object : Runnable {
-        override fun run() {
-            if (_state.value.connectionState != ConnectionState.SIMULATING) return
-            simTick++
-            val wave = sin(simTick * 0.25).toFloat()
-            val vOut = if (simOutputOn) (simTargetV + wave * 0.12f) else 0.0f
-            val limitCapA = if (vOut > 1f) (_state.value.powerLimitW / vOut) else 0f
-            val silentCapA = if (_state.value.silentEnabled) 12f else 999f
-            val aOut = if (simOutputOn) {
-                minOf(simTargetA, limitCapA, silentCapA) + wave * 0.35f
-            } else 0.0f
-            val pOut = (vOut * aOut).coerceAtLeast(0f)
-            val vIn = 228.5f + wave * 1.8f
-            val pIn = if (pOut > 1f) pOut / 0.945f else 4.2f
-            val aIn = pIn / vIn
-            val ot = 33.0f + (pOut / 2700f) * 16f + wave * 0.4f
-            val itTemp = 29.0f + (pOut / 2700f) * 10f
-            val soc = (62f + simTick * 0.25f).coerceAtMost(100f)
-            val faultBytes = ByteArray(8)
-            if (simInjectFault) {
-                faultBytes[5] = 0x10 // Fan anomaly (code 2)
-                faultBytes[2] = 0x10 // CC mode status (code 129)
-            }
-
-            val t = ChargerTelemetry(
-                timestampMs = System.currentTimeMillis(),
-                outputVoltage = vOut,
-                outputCurrent = aOut.coerceAtLeast(0f),
-                outputPower = pOut,
-                outputTemp = ot,
-                inputVoltage = vIn,
-                inputCurrent = aIn,
-                inputPower = pIn,
-                inputTemp = itTemp,
-                sessionAh = simTick * 0.08f,
-                sessionWh = simTick * 4.2f,
-                totalAh = 128.4f + simTick * 0.08f,
-                totalWh = 6840f + simTick * 4.2f,
-                sessionSec = simTick.toFloat(),
-                totalSec = 51200f + simTick,
-                socPercent = soc,
-                battVoltage = vOut,
-                mode = if (simOutputOn) 1 else 0,
-                outputOn = simOutputOn,
-                silentMode = _state.value.silentEnabled,
-                fanLevel = if (_state.value.silentEnabled) 25 else 58,
-                hasFaultFlag = simInjectFault,
-                faultBytes = faultBytes
-            )
-            appendHistoryIfDue(t)
-            val faults = CanProtocol.decodeFaults(faultBytes, CanFamily.HW48XX)
-            _state.update { it.copy(telemetry = t, activeFaults = faults) }
-            mainHandler.postDelayed(this, 1000L)
-        }
-    }
-
     private fun log(msg: String) {
         _state.update { it.copy(lastLog = msg) }
     }
 
     fun release() {
         stopScan()
-        stopSimulator()
         cleanupGatt()
     }
 }
