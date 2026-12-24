@@ -15,6 +15,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import id.local.librecan.data.HistorySample
 import id.local.librecan.data.LocalHistoryCsv
 import id.local.librecan.protocol.BleUuids
@@ -65,6 +66,7 @@ class BleManager(private val context: Context) {
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
     private var autoLoginSent = false
+    private var lastInfoWasFe = true
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -317,7 +319,9 @@ class BleManager(private val context: Context) {
         if (devId.isNotEmpty()) {
             pinPrefs.edit().putString(devId, clean).apply()
         }
-        enqueueHex(CanProtocol.Commands.loginPassword(clean))
+        val cmd = CanProtocol.Commands.loginPassword(clean, useFF = lastInfoWasFe)
+        Log.d("LibreCAN", "Manual login (useFF=$lastInfoWasFe) -> ${cmd.take(2)}*** len=${cmd.length}")
+        enqueueHex(cmd)
         enqueueHex(CanProtocol.Commands.POLL_PRESETS_1_2)
     }
 
@@ -523,22 +527,32 @@ class BleManager(private val context: Context) {
             }
 
             is DecodedFrame.Info -> {
+                lastInfoWasFe = decoded.info.isExtended
+                Log.d(
+                    "LibreCAN",
+                    "RX Info: isFe=${decoded.info.isExtended} id=${decoded.info.deviceId} can=${decoded.info.canType} fw=${decoded.info.fwVersion}"
+                )
                 _state.update { it.copy(deviceInfo = decoded.info) }
-                // Auto-login with saved PIN or factory default "0000" (matches original app ALogin flow)
+                // Matches original NewUI.js ALogin: EE uses A0+<ascii>, FE uses FF+<ascii>
                 if (!autoLoginSent) {
                     autoLoginSent = true
                     val devId = decoded.info.deviceId.uppercase()
                     val savedPin = if (devId.isNotEmpty()) {
                         pinPrefs.getString(devId, "0000") ?: "0000"
                     } else "0000"
-                    log("Auto-login using PIN for $devId")
-                    enqueueHex(CanProtocol.Commands.loginPassword(savedPin))
+                    val cmd = CanProtocol.Commands.loginPassword(savedPin, useFF = decoded.info.isExtended)
+                    Log.d("LibreCAN", "Auto-login (useFF=${decoded.info.isExtended}) for $devId -> ${cmd.take(2)}***")
+                    enqueueHex(cmd)
                     enqueueHex(CanProtocol.Commands.POLL_PRESETS_1_2)
                     enqueueHex(CanProtocol.Commands.POLL_PRESETS_3_4)
                 }
             }
 
             is DecodedFrame.Config -> {
+                Log.d(
+                    "LibreCAN",
+                    "RX Config: loggedIn=${decoded.loggedIn} slot=${decoded.activeSlot} presets=${decoded.presets.map { "${it.voltage}V/${it.current}A" }} limits=${decoded.limits}"
+                )
                 _state.update { st ->
                     st.copy(
                         config = st.config.copy(
