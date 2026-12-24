@@ -1,0 +1,17 @@
+# Gradle & Android
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+*.apk
+*.aab
+
+# Release signing secrets (never commit to Git)
+keystore.properties
+signing/*.jks
+*.jks
+*.keystore
+*.backup.txt
