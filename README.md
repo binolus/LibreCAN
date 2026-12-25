@@ -9,6 +9,14 @@
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#installation)
 [![Telemetry](https://img.shields.io/badge/Cloud_Telemetry-None-137333?style=flat-square)](#privacy-and-permissions)
 
+<p align="center">
+  <a href="docs/preview/librecan-v150-portrait.mp4">
+    <img src="docs/preview/librecan-v150-preview.gif" alt="LibreCAN v1.5.0 animated portrait walkthrough preview" width="300" />
+  </a>
+  <br />
+  <sub>15-second Light Mode UI preview (sample 72-90 V / 8-30 A data). <a href="docs/preview/librecan-v150-portrait.mp4">Watch full 1080x1920 MP4 (2.0 MB)</a></sub>
+</p>
+
 ---
 
 ## Why LibreCAN Exists

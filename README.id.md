@@ -9,6 +9,14 @@
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#cara-pasang)
 [![Telemetri](https://img.shields.io/badge/Telemetri_Cloud-Nihil-137333?style=flat-square)](#privasi-dan-izin)
 
+<p align="center">
+  <a href="docs/preview/librecan-v150-portrait.mp4">
+    <img src="docs/preview/librecan-v150-preview.gif" alt="Pratinjau animasi portrait LibreCAN v1.5.0" width="300" />
+  </a>
+  <br />
+  <sub>Pratinjau UI Mode Terang 15 detik (data contoh 72-90 V / 8-30 A). <a href="docs/preview/librecan-v150-portrait.mp4">Tonton MP4 penuh 1080x1920 (2,0 MB)</a></sub>
+</p>
+
 ---
 
 ## Latar Belakang
