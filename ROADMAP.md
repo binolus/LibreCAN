@@ -12,3 +12,9 @@ Daftar rencana pengembangan UI/UX dan fitur.
 - [x] **4. Editor Kurva Kipas Interaktif** — Grafik `Canvas` dengan titik awal (`LFS`) & puncak (`MFS`) yang bisa digeser, toggle sumbu Suhu (`UFS`) / Arus (`AFS`), plafon Mode Hening (`MUF`), preset 1-tap (*Hening*, *Standar*, *Dingin*), dan tombol **Terapkan**.
 - [x] **5. Slider Tegangan, Arus, & Parameter (Apply Saat Klik OK)** — Slider + tombol halus `-` / `+` + preview daya otomatis (`V × A`) pada Preset, Two-Stage, Batas Daya, Soft Start, dan Tunda Mati.
 - [x] **6. Riwayat Lokal Per Hari & Per Jam (SQLite)** — Penyimpanan persisten `SQLiteOpenHelper` dengan sampling adaptif, ringkasan harian, bar/tap per jam (`00:00-23:59`), grafik & log detail per jam, retensi otomatis, hapus per tanggal, dan ekspor CSV per hari/semua.
+
+---
+
+## v1.6.0 — Rencana Berikutnya
+
+- [ ] **Link ke Repositori GitHub**: Tambahkan tombol/tautan klik langsung menuju `https://github.com/binolus/LibreCAN` di tab **Setelan** (membuka browser via `Intent.ACTION_VIEW`), serta tautan klik langsung untuk URL **Full Changelog** di layar `Pembaruan & Changelog`.
