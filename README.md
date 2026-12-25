@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README.id.md)
 
-**A 1.14 MB native Android controller for CAN / Huawei BLE charger modules. Zero cloud telemetry, zero GPS tracking, zero mini-app bloat.**
+**A 1.18 MB native Android controller for CAN / Huawei BLE charger modules. Zero cloud telemetry, zero GPS tracking, zero mini-app bloat.**
 
 [![Latest Release](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK_Size-1.14_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK_Size-1.18_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#installation)
 [![Telemetry](https://img.shields.io/badge/Cloud_Telemetry-None-137333?style=flat-square)](#privacy-and-permissions)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-262626?style=flat-square)](LICENSE)
@@ -34,11 +34,11 @@ On launch, the stock app also:
 
 ### Measured Comparison
 
-| Metric | Stock App (v2.2.6) | LibreCAN (v1.5.0) |
+| Metric | Stock App (v2.2.6) | LibreCAN (v1.6.0) |
 |---|---|---|
 | Architecture | WeChat Mini Program in Tencent SaaA container | Native Android (Kotlin + Jetpack Compose) |
-| Release APK Size | 103.37 MB | **1.14 MB** (98.9% smaller) |
-| Declared Permissions | 25 (contacts, camera, audio, phone state, etc.) | BLE Scan (`neverForLocation`), BLE Connect, optional manual GitHub updater |
+| Release APK Size | 103.37 MB | **1.18 MB** (98.9% smaller) |
+| Declared Permissions | 25 (contacts, camera, audio, phone state, etc.) | BLE Scan (`neverForLocation`), BLE Connect, optional background monitor & manual GitHub updater |
 | Background Cloud / WebSocket | Always-on `wss://cancontrol.cn` | **None** |
 | GPS Location Collection | Reads WGS84 GPS and uploads to server | **None** |
 | Local Offline History | Cloud-only | Built-in Android SQLite (daily & hourly) + CSV export |
@@ -53,17 +53,19 @@ On launch, the stock app also:
   - Read-Only Safety Lock enabled by default on connect (configurable in Settings).
   - Confirmation dialog before toggling output ON/OFF.
   - Slider controls with fine `-` / `+` buttons and live power preview (`V x A`) for Presets 1-4, Two-Stage charging, Power Limit, Soft Start (`5-20 s`), and Delay Shutdown (`0-600 min`). No BLE commands are sent until you press **Apply / Save**.
-- **Interactive Fan Curve Editor**: Visual estimated fan curve (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0, and Silent Mode ceiling `MUF` 50-200) with draggable handles, temperature/current axis toggle, and 1-tap presets (Quiet, Balanced, Cool).
+- **Interactive Fan Curve Editor**: Visual estimated fan curve (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0 scaled dynamically to the connected charger's max current, and Silent Mode ceiling `MUF` 50-200) with draggable handles, temperature/current axis toggle, and 1-tap presets (Quiet, Balanced, Cool).
 - **Readable Fault Decoding**: Decodes Huawei `HW48XX` and ZTE `ZX48XX` fault bitmasks into clear Indonesian/English warnings with a tab indicator badge.
-- **Local Daily & Hourly History (SQLite)**: Adaptive local recording (5 s while actively charging, 30 s in standby, immediate on fault change). Browse by calendar day, inspect hourly bars (`00:00-23:59`), view per-hour line charts and sample logs, set retention (`30` / `90` days / `Keep All`), and export CSV via Android Storage Access Framework.
-- **Manual GitHub Updates**: Dedicated **App Updates** card in Settings with a changelog timeline and download progress ring. Network is only accessed when you tap **Check Updates**.
+- **Local Daily & Hourly History (SQLite) + Cost Estimate**: Adaptive local recording (5 s while actively charging, 30 s in standby, immediate on fault change). Browse by calendar day, inspect hourly bars (`00:00-23:59`), view per-hour line charts and sample logs, estimate local charging cost (`Rp/kWh`), set retention (`30` / `90` days / `Keep All`), and export CSV via Android Storage Access Framework.
+- **Optional Background Monitoring & Alerts**: Keep BLE telemetry and SQLite logging active with the screen off via a local foreground service, with alerts when charging finishes or a hard fault occurs.
+- **Custom Labels, Keep Screen On, Auto-Reconnect, & Offline Diagnostics**: Save local charger aliases and Preset 1-4 names, toggle Keep Screen On and Auto-Reconnect, and copy the last 25 raw RX hex frames (no PIN/GPS) for GitHub Issue debugging.
+- **Manual GitHub Updates & Clickable Links**: Dedicated **App Updates** card in Settings with a changelog timeline, clickable links, download progress ring, and direct GitHub Repository button. Network is only accessed when you tap **Check Updates**.
 - **Light & Dark Themes (WCAG AA) + ID/EN Language Switch**.
 
 ---
 
 ## Installation
 
-1. Download `LibreCAN-v1.5.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v1.6.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install the signed APK on Android 8.0+ (API 26 or newer).
 3. Grant Bluetooth scan/connect permission when prompted (Android 12+ does not require location permission).
 4. Power on your `CAN_`, `CEV_`, or `ODM_` charger module and tap **Scan Devices**.
@@ -130,6 +132,7 @@ To check for a newer release, tap **Check Updates & Changelog**. LibreCAN stays 
 |---|---|
 | `BLUETOOTH_SCAN` (`neverForLocation`) & `BLUETOOTH_CONNECT` | Discover and communicate with nearby BLE charger modules on Android 12+. |
 | `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION` (`maxSdkVersion="30"`) | Legacy BLE scanning on Android 8-11 only. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS` | Optional. Used only if you enable **Background Monitor & Alerts** in Settings to keep local BLE logging active with the screen off and alert on charging completion or faults. |
 | `INTERNET` & `REQUEST_INSTALL_PACKAGES` | Used **only** when you manually open **Settings -> Check Updates & Changelog** to fetch or install a signed release from `github.com/binolus/LibreCAN`. |
 
 LibreCAN contains no analytics SDKs, no crash reporters, no remote debug hooks, and no background network activity.

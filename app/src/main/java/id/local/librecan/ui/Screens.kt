@@ -50,10 +50,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import id.local.librecan.ble.AppUiState
 import id.local.librecan.ble.ConnectionState
 import id.local.librecan.ble.ScannedDevice
 import id.local.librecan.data.ChartMetric
+import id.local.librecan.data.ElectricityCost
 import id.local.librecan.data.HistorySample
 import id.local.librecan.data.HourlySummary
 import id.local.librecan.protocol.AppLang
@@ -68,6 +71,7 @@ import kotlin.math.roundToInt
 fun ScannerScreen(
     state: AppUiState,
     lang: AppLang,
+    resolveAlias: (String) -> String,
     onScanClick: () -> Unit,
     onDeviceClick: (ScannedDevice) -> Unit,
     onDisconnect: () -> Unit,
@@ -121,7 +125,7 @@ fun ScannerScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = state.connectedName,
+                            text = state.displayName,
                             style = MaterialTheme.typography.titleMedium,
                             color = c.ink,
                             maxLines = 1,
@@ -242,8 +246,9 @@ fun ScannerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        val savedAlias = resolveAlias(dev.address)
                         Text(
-                            text = dev.name,
+                            text = if (savedAlias.isNotBlank()) "$savedAlias (${dev.name})" else dev.name,
                             style = MaterialTheme.typography.titleMedium,
                             color = if (dev.supported) c.ink else c.inkSecondary,
                             maxLines = 1,
@@ -308,9 +313,11 @@ fun ScannerScreen(
 fun MonitorScreen(
     state: AppUiState,
     lang: AppLang,
+    tariffPerKwh: Int,
     onSetReadOnly: (Boolean) -> Unit,
     onSetOutput: (Boolean) -> Unit,
-    onSetPreset: (Int, Float, Float) -> Unit,
+    onSetPreset: (Int, Float, Float, String) -> Unit,
+    onRenameDevice: (String) -> Unit,
     onSetPowerLimit: (Float) -> Unit,
     onSetTwoStage: (Boolean, Float, Float) -> Unit,
     onSetSoftStart: (Int) -> Unit,
@@ -329,6 +336,7 @@ fun MonitorScreen(
 
     var confirmOutputTarget by remember { mutableStateOf<Boolean?>(null) }
     var editSlot by remember { mutableStateOf<Int?>(null) }
+    var showRenameDialog by remember { mutableStateOf(false) }
     var showPowerDialog by remember { mutableStateOf(false) }
     var showTwoStageDialog by remember { mutableStateOf(false) }
     var showSoftStartDialog by remember { mutableStateOf(false) }
@@ -388,17 +396,34 @@ fun MonitorScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = state.connectedName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.clickable { showRenameDialog = true }
+                    ) {
+                        Text(
+                            text = state.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = if (isId) "Ubah" else "Edit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.accent
+                        )
+                    }
                     Text(
                         text = "${state.deviceInfo.canFamily.label}  |  FW ${"%.2f".format(Locale.US, state.deviceInfo.fwVersion)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkSecondary
+                    )
+                    Text(
+                        text = "${"%.0f".format(Locale.US, cfg.limits.minVoltage)}-${"%.0f".format(Locale.US, cfg.limits.maxVoltage)} V  |  ${"%.0f".format(Locale.US, cfg.limits.minCurrent)}-${"%.0f".format(Locale.US, cfg.limits.maxCurrent)} A  |  ${cfg.limits.maxPowerW.toInt()} W",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkTertiary
                     )
                 }
                 Row(
@@ -587,9 +612,12 @@ fun MonitorScreen(
                     rightValue = "%.0f%%".format(Locale.US, t.socPercent)
                 )
                 HorizontalDivider(color = c.divider)
+                val sessionCostSuffix = if (tariffPerKwh > 0 && t.sessionWh > 0f) {
+                    "  (${ElectricityCost.formatIdr(ElectricityCost.estimateIdr(t.sessionWh, tariffPerKwh))})"
+                } else ""
                 InfoRow(
                     leftLabel = if (isId) "Sesi Ini" else "Session",
-                    leftValue = "%.2f Ah  /  %.0f Wh".format(Locale.US, t.sessionAh, t.sessionWh),
+                    leftValue = "%.2f Ah  /  %.0f Wh%s".format(Locale.US, t.sessionAh, t.sessionWh, sessionCostSuffix),
                     rightLabel = if (isId) "Total" else "Total",
                     rightValue = "%.2f kWh".format(Locale.US, t.totalWh / 1000f)
                 )
@@ -687,10 +715,13 @@ fun MonitorScreen(
                                     .clickable(enabled = !state.readOnlyLock) { editSlot = slot.index }
                                     .padding(14.dp)
                             ) {
+                                val customLabel = state.presetLabels[slot.index].orEmpty()
                                 Text(
-                                    text = "Preset ${slot.index}",
+                                    text = if (customLabel.isNotBlank()) customLabel else "Preset ${slot.index}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (selected) c.accent else c.inkSecondary
+                                    color = if (selected) c.accent else c.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "%.1f V".format(Locale.US, slot.voltage),
@@ -854,6 +885,9 @@ fun MonitorScreen(
         var aVal by remember(slotIdx) {
             mutableFloatStateOf((slot?.current ?: limits.minCurrent).coerceIn(limits.minCurrent, limits.maxCurrent))
         }
+        var labelText by remember(slotIdx) {
+            mutableStateOf(state.presetLabels[slotIdx].orEmpty())
+        }
         val estWatts = vVal * aVal
         val overLimit = estWatts > state.powerLimitW
 
@@ -862,6 +896,14 @@ fun MonitorScreen(
             title = { Text("Preset $slotIdx") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    OutlinedTextField(
+                        value = labelText,
+                        onValueChange = { labelText = it.take(24) },
+                        label = { Text(if (isId) "Label preset (opsional)" else "Preset label (optional)") },
+                        placeholder = { Text(if (isId) "cth: Santai 10A" else "e.g. Daily 20A") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     StepSlider(
                         label = if (isId) "Tegangan" else "Voltage",
                         valueText = "%.1f V".format(Locale.US, vVal),
@@ -911,12 +953,50 @@ fun MonitorScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    onSetPreset(slotIdx, vVal, aVal)
+                    onSetPreset(slotIdx, vVal, aVal, labelText)
                     editSlot = null
                 }) { Text(if (isId) "OK / Terapkan" else "Apply") }
             },
             dismissButton = {
                 TextButton(onClick = { editSlot = null }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
+
+    if (showRenameDialog) {
+        var aliasDraft by remember { mutableStateOf(state.deviceAlias) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text(if (isId) "Nama Perangkat" else "Device Alias") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isId) {
+                            "Simpan nama khusus untuk ${state.connectedName} di ponsel ini. Kosongkan untuk memakai nama bawaan."
+                        } else {
+                            "Save a local alias for ${state.connectedName} on this phone. Leave blank to use the BLE name."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                    OutlinedTextField(
+                        value = aliasDraft,
+                        onValueChange = { aliasDraft = it.take(32) },
+                        label = { Text(if (isId) "Nama alias" else "Alias name") },
+                        placeholder = { Text(if (isId) "cth: Charger Garasi 84V" else "e.g. Garage 84V Charger") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onRenameDevice(aliasDraft)
+                    showRenameDialog = false
+                }) { Text(if (isId) "Simpan" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
             }
         )
     }
@@ -1146,6 +1226,7 @@ fun MonitorScreen(
 fun HistoryScreen(
     state: AppUiState,
     lang: AppLang,
+    tariffPerKwh: Int,
     onLoadHourly: (String) -> List<HourlySummary>,
     onLoadHourSamples: (String, Int) -> List<HistorySample>,
     onExportDayCsv: (String) -> Unit,
@@ -1302,6 +1383,14 @@ fun HistoryScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.inkTertiary
                                 )
+                                if (tariffPerKwh > 0 && day.energyWh > 0f) {
+                                    Text(
+                                        text = ElectricityCost.formatIdr(ElectricityCost.estimateIdr(day.energyWh, tariffPerKwh)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.ok,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                                 if (day.faultCount > 0) {
                                     Text(
                                         text = if (isId) "${day.faultCount} fault" else "${day.faultCount} faults",
@@ -1531,21 +1620,33 @@ fun HistoryScreen(
 fun SettingsScreen(
     appVersion: String,
     darkTheme: Boolean,
+    keepScreenOn: Boolean,
     lang: AppLang,
     defaultReadOnly: Boolean,
+    autoReconnect: Boolean,
+    bgMonitor: Boolean,
+    tariffPerKwh: Int,
     retentionDays: Int,
     storedDayCount: Int,
+    rawFrameCount: Int,
     onToggleTheme: (Boolean) -> Unit,
+    onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleLang: (AppLang) -> Unit,
     onToggleDefaultReadOnly: (Boolean) -> Unit,
+    onToggleAutoReconnect: (Boolean) -> Unit,
+    onToggleBgMonitor: (Boolean) -> Unit,
+    onChangeTariffPerKwh: (Int) -> Unit,
     onChangeRetentionDays: (Int) -> Unit,
     onCheckUpdates: () -> Unit,
+    onOpenRepo: () -> Unit,
+    onCopyDiagnostics: () -> Unit,
     onClearAllHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalLibreCanColors.current
     val isId = lang == AppLang.ID
     var confirmClearAll by remember { mutableStateOf(false) }
+    var showTariffDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -1562,8 +1663,8 @@ fun SettingsScreen(
                     color = c.ink
                 )
                 Text(
-                    text = if (isId) "Tampilan, bahasa, keselamatan, penyimpanan lokal, dan pembaruan."
-                    else "Display, language, safety, local storage, and updates.",
+                    text = if (isId) "Tampilan, koneksi, notifikasi, tarif listrik, penyimpanan lokal, dan pembaruan."
+                    else "Display, connection, alerts, tariff, local storage, and updates.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.inkSecondary
                 )
@@ -1598,6 +1699,33 @@ fun SettingsScreen(
                     Switch(
                         checked = darkTheme,
                         onCheckedChange = onToggleTheme,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
+                }
+                HorizontalDivider(color = c.divider)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Layar Tetap Menyala" else "Keep Screen On",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) "Cegah layar tidur saat memantau charging" else "Prevents screen timeout while monitoring",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = keepScreenOn,
+                        onCheckedChange = onToggleKeepScreenOn,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = c.onAccent,
                             checkedTrackColor = c.accent
@@ -1642,14 +1770,41 @@ fun SettingsScreen(
 
         item { HorizontalDivider(color = c.divider) }
 
-        // Safety & Local Storage
+        // Connection, Safety & Background Alerts
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (isId) "Keselamatan & Penyimpanan" else "Safety & Storage",
+                    text = if (isId) "Koneksi & Keselamatan" else "Connection & Safety",
                     style = MaterialTheme.typography.titleMedium,
                     color = c.ink
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Sambung Otomatis" else "Auto-Reconnect",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) "Hubungkan ulang ke charger terakhir saat app dibuka" else "Reconnect to last charger on app launch",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = autoReconnect,
+                        onCheckedChange = onToggleAutoReconnect,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
+                }
+                HorizontalDivider(color = c.divider)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1675,6 +1830,109 @@ fun SettingsScreen(
                             checkedTrackColor = c.accent
                         )
                     )
+                }
+                HorizontalDivider(color = c.divider)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Pantau di Latar & Notifikasi" else "Background Monitor & Alerts",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) "Tetap rekam log SQLite saat layar mati + notif selesai/fault" else "Keep SQLite logging with screen off + finish/fault alerts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = bgMonitor,
+                        onCheckedChange = onToggleBgMonitor,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
+                }
+            }
+        }
+
+        item { HorizontalDivider(color = c.divider) }
+
+        // Electricity Tariff & Local Storage
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isId) "Biaya & Penyimpanan Lokal" else "Cost & Local Storage",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.ink
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isId) "Tarif Listrik (Rp/kWh)" else "Electricity Tariff (Rp/kWh)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (tariffPerKwh > 0) "${ElectricityCost.formatIdr(tariffPerKwh.toLong())}/kWh" else (if (isId) "Nonaktif" else "Off"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (tariffPerKwh > 0) c.accent else c.inkSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    val presets = listOf(0 to (if (isId) "Mati" else "Off"), 1445 to "1.445", 1700 to "1.700")
+                    val isCustom = tariffPerKwh > 0 && presets.none { it.first == tariffPerKwh }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        presets.forEach { (rate, label) ->
+                            val active = tariffPerKwh == rate
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { onChangeTariffPerKwh(rate) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) c.accent else c.inkSecondary
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isCustom) c.accentTint else c.surfaceSoft)
+                                .border(1.dp, if (isCustom) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                .clickable { showTariffDialog = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isId) "Kustom" else "Custom",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isCustom) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isCustom) c.accent else c.inkSecondary
+                            )
+                        }
+                    }
                 }
                 HorizontalDivider(color = c.divider)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1715,7 +1973,7 @@ fun SettingsScreen(
 
         item { HorizontalDivider(color = c.divider) }
 
-        // Dedicated Real-link style App Update Card
+        // Dedicated Real-link style App Update Card + GitHub Repo Link
         item {
             Column(
                 modifier = Modifier
@@ -1726,23 +1984,17 @@ fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Pembaruan Aplikasi" else "App Updates",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = "${GitHubUpdateChecker.DEFAULT_REPO}  |  v$appVersion",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
+                Column {
+                    Text(
+                        text = if (isId) "Pembaruan Aplikasi" else "App Updates",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.ink
+                    )
+                    Text(
+                        text = "${GitHubUpdateChecker.DEFAULT_REPO}  |  v$appVersion",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
                 }
                 Text(
                     text = if (isId) {
@@ -1762,6 +2014,71 @@ fun SettingsScreen(
                         .height(48.dp)
                 ) {
                     Text(if (isId) "Cek Pembaruan & Changelog" else "Check Updates & Changelog")
+                }
+                OutlinedButton(
+                    onClick = onOpenRepo,
+                    shape = RoundedCornerShape(100.dp),
+                    border = BorderStroke(1.dp, c.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = if (isId) "Buka Repositori GitHub" else "Open GitHub Repository",
+                        color = c.accent
+                    )
+                }
+            }
+        }
+
+        // Offline BLE Diagnostics Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.surfaceSoft)
+                    .border(1.dp, c.divider, RoundedCornerShape(8.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isId) "Diagnostik BLE (Offline)" else "BLE Diagnostics (Offline)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.ink
+                    )
+                    Text(
+                        text = "$rawFrameCount ${if (isId) "frame" else "frames"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                }
+                Text(
+                    text = if (isId) {
+                        "Salin ringkasan modul dan 25 frame hex RX terakhir (tanpa PIN/GPS) untuk laporan bug di GitHub Issues."
+                    } else {
+                        "Copy module summary and the last 25 raw RX hex frames (no PIN/GPS) for GitHub Issue debugging."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkSecondary
+                )
+                OutlinedButton(
+                    onClick = onCopyDiagnostics,
+                    shape = RoundedCornerShape(100.dp),
+                    border = BorderStroke(1.dp, c.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = if (isId) "Salin Log Frame Mentah" else "Copy Raw Hex Log",
+                        color = c.ink
+                    )
                 }
             }
         }
@@ -1796,7 +2113,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "LibreCAN v$appVersion",
+                    text = "LibreCAN v$appVersion  |  GPL-3.0",
                     style = MaterialTheme.typography.labelLarge,
                     color = c.ink,
                     fontWeight = FontWeight.SemiBold
@@ -1812,6 +2129,34 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showTariffDialog) {
+        var input by remember { mutableStateOf(if (tariffPerKwh > 0) tariffPerKwh.toString() else "1445") }
+        AlertDialog(
+            onDismissRequest = { showTariffDialog = false },
+            title = { Text(if (isId) "Tarif Listrik (Rp/kWh)" else "Electricity Tariff (Rp/kWh)") },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { s -> input = s.filter { it.isDigit() }.take(6) },
+                    label = { Text("Rp / kWh") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val parsed = input.toIntOrNull()?.coerceIn(0, 100_000) ?: 0
+                    onChangeTariffPerKwh(parsed)
+                    showTariffDialog = false
+                }) { Text(if (isId) "Simpan" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTariffDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
     }
 
     if (confirmClearAll) {

@@ -15,8 +15,14 @@ Daftar rencana pengembangan UI/UX dan fitur.
 
 ---
 
-## v1.6.0 — Rencana Berikutnya
+## v1.6.0 — Utilitas Harian, Dinamika Modul, & Diagnostik
 
-- [ ] **Link ke Repositori GitHub**: Tambahkan tombol/tautan klik langsung menuju `https://github.com/binolus/LibreCAN` di tab **Setelan** (membuka browser via `Intent.ACTION_VIEW`), serta tautan klik langsung untuk URL **Full Changelog** di layar `Pembaruan & Changelog`.
-- [ ] **Skala Sumbu Arus Kurva Kipas Dinamis**: Sesuaikan batas atas sumbu X mode Arus (`AFS`) pada `FanCurveEditor` mengikuti `cfg.limits.maxCurrent` dari charger yang terhubung (tidak statis `0-30 A`).
-- [ ] **Sinkronisasi Nilai Awal Batas Daya dari Charger**: Perbarui tampilan `state.powerLimitW` di layar Monitor secara otomatis mengikuti nilai batas daya aktual dari frame `FF`/`FC` charger saat pertama terhubung.
+- [x] **Link ke Repositori GitHub & Full Changelog**: Tombol langsung ke `https://github.com/binolus/LibreCAN` di tab **Setelan** dan tautan klik langsung untuk URL di layar `Pembaruan & Changelog`.
+- [x] **Skala Sumbu Arus Kurva Kipas Dinamis**: Batas atas sumbu X mode Arus (`AFS`) pada `FanCurveEditor` mengikuti `cfg.limits.maxCurrent` dari charger yang terhubung.
+- [x] **Sinkronisasi Nilai Awal Batas Daya dari Charger**: `state.powerLimitW` di layar Monitor otomatis mengikuti nilai batas daya aktual dari frame `FF`/`FC` saat pertama terhubung.
+- [x] **Tampilan Batas Hardware Terdeteksi di Monitor**: Menampilkan rentang aktual modul (`minV-maxV V · minA-maxA A · maxW W`) langsung di header Monitor.
+- [x] **Layar Tetap Menyala & Auto-Reconnect**: Toggle Keep Screen On dan sambung otomatis ke charger terakhir di tab **Setelan**.
+- [x] **Label Kustom Charger & Preset 1-4**: Alias per alamat MAC charger dan nama kustom tiap slot Preset 1-4 tersimpan lokal di ponsel.
+- [x] **Perekaman Background (Foreground Service) + Notifikasi Selesai & Fault**: Layanan latar belakang opsional agar perekaman SQLite tetap berjalan saat layar mati, ditambah notifikasi saat charging cut-off/selesai atau muncul fault.
+- [x] **Estimasi Biaya Listrik Lokal (Rp/kWh)**: Pengaturan tarif listrik per kWh di **Setelan** untuk menghitung estimasi biaya per sesi di Monitor dan per hari di Riwayat tanpa internet.
+- [x] **Mode Diagnostik BLE (Salin Frame Mentah)**: Ring buffer 25 frame RX terakhir di memori dengan tombol salin log hex aman (tanpa PIN/data pribadi) untuk membantu debugging modul lain di GitHub Issues.

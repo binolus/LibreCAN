@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README.id.md)
 
-**Aplikasi Android native 1,14 MB untuk mengontrol modul charger BLE CAN / Huawei. Tanpa telemetri cloud, tanpa pelacakan GPS, tanpa bloat mini-app.**
+**Aplikasi Android native 1,18 MB untuk mengontrol modul charger BLE CAN / Huawei. Tanpa telemetri cloud, tanpa pelacakan GPS, tanpa bloat mini-app.**
 
 [![Rilis Terbaru](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
-[![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.14_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.18_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#cara-pasang)
 [![Telemetri](https://img.shields.io/badge/Telemetri_Cloud-Nihil-137333?style=flat-square)](#privasi-dan-izin)
 [![Lisensi: GPL v3](https://img.shields.io/badge/Lisensi-GPLv3-262626?style=flat-square)](LICENSE)
@@ -34,11 +34,11 @@ Saat dibuka, aplikasi asli tersebut juga:
 
 ### Perbandingan Terukur
 
-| Aspek | Aplikasi Asli (v2.2.6) | LibreCAN (v1.5.0) |
+| Aspek | Aplikasi Asli (v2.2.6) | LibreCAN (v1.6.0) |
 |---|---|---|
 | Arsitektur | WeChat Mini Program di kontainer Tencent SaaA | Android Native (Kotlin + Jetpack Compose) |
-| Ukuran APK Release | 103,37 MB | **1,14 MB** (98,9% lebih kecil) |
-| Izin Android | 25 izin (kontak, kamera, mikrofon, status telepon, dll.) | BLE Scan (`neverForLocation`), BLE Connect, dan updater GitHub manual |
+| Ukuran APK Release | 103,37 MB | **1,18 MB** (98,9% lebih kecil) |
+| Izin Android | 25 izin (kontak, kamera, mikrofon, status telepon, dll.) | BLE Scan (`neverForLocation`), BLE Connect, pantau latar opsional, dan updater GitHub manual |
 | Koneksi Cloud / WebSocket | Selalu terhubung ke `wss://cancontrol.cn` | **Tidak ada** |
 | Pengumpulan Lokasi GPS | Mengambil GPS WGS84 dan mengunggah ke server | **Tidak ada** |
 | Riwayat Pengisian | Tersimpan di server cloud | SQLite lokal bawaan Android (per hari & per jam) + ekspor CSV |
@@ -53,17 +53,19 @@ Saat dibuka, aplikasi asli tersebut juga:
   - **Kunci Baca-Saja** aktif otomatis saat baru terhubung (bisa diatur di Setelan).
   - Dialog konfirmasi sebelum menyalakan atau mematikan output DC.
   - **Slider dengan tombol halus `-` / `+`** dan preview daya otomatis (`V x A`) untuk Preset 1-4, pengisian **Two-Stage**, **Batas Daya**, **Soft Start** (`5-20 detik`), dan **Tunda Mati** (`0-600 min`). Tidak ada perintah BLE yang terkirim selama menggeser; perubahan hanya dikirim saat tombol **OK / Terapkan** ditekan.
-- **Editor Kurva Kipas Interaktif**: Grafik estimasi kurva kipas (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0, dan plafon Mode Hening `MUF` 50-200) dengan titik yang bisa digeser, pilihan sumbu Suhu/Arus, serta preset 1-tap (*Hening*, *Standar*, *Dingin*).
+- **Editor Kurva Kipas Interaktif**: Grafik estimasi kurva kipas (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0 dengan sumbu arus dinamis mengikuti batas modul, dan plafon Mode Hening `MUF` 50-200) dengan titik yang bisa digeser, pilihan sumbu Suhu/Arus, serta preset 1-tap (*Hening*, *Standar*, *Dingin*).
 - **Decoder Peringatan Fault**: Menerjemahkan bitmask gangguan Huawei `HW48XX` dan ZTE `ZX48XX` menjadi teks peringatan bahasa Indonesia/Inggris yang jelas beserta dot indikator di tab Monitor.
-- **Riwayat Lokal Per Hari & Per Jam (SQLite)**: Perekaman adaptif lokal (tiap 5 detik saat mengisi aktif, 30 detik saat standby, dan segera saat status fault berubah). Pilih tanggal untuk melihat ringkasan harian, grafik per jam (`00:00-23:59`), grafik garis + log detail tiap jam, atur retensi (`30 Hari` / `90 Hari` / `Semua`), hapus per tanggal, dan ekspor CSV via Storage Access Framework.
-- **Pembaruan GitHub Manual**: Kartu **Pembaruan Aplikasi** terpisah di tab **Setelan** dengan tampilan timeline changelog dan indikator unduhan. Internet hanya dipakai saat kamu menekan **Cek Pembaruan & Changelog**.
+- **Riwayat Lokal Per Hari & Per Jam (SQLite) + Estimasi Biaya**: Perekaman adaptif lokal (tiap 5 detik saat mengisi aktif, 30 detik saat standby, dan segera saat status fault berubah). Pilih tanggal untuk melihat ringkasan harian, estimasi biaya listrik (`Rp/kWh`), grafik per jam (`00:00-23:59`), grafik garis + log detail tiap jam, atur retensi (`30 Hari` / `90 Hari` / `Semua`), hapus per tanggal, dan ekspor CSV via Storage Access Framework.
+- **Pantau di Latar & Notifikasi (Opsional)**: Layanan foreground lokal agar log SQLite tetap berjalan saat layar mati, disertai notifikasi saat pengisian selesai/cut-off atau muncul gangguan.
+- **Label Kustom, Keep Screen On, Auto-Reconnect, & Diagnostik BLE**: Simpan alias charger dan nama Preset 1-4 di HP, aktifkan layar tetap menyala dan sambung otomatis, serta salin 25 frame hex RX terakhir (tanpa PIN/GPS) untuk laporan bug.
+- **Pembaruan GitHub Manual & Tautan Langsung**: Kartu **Pembaruan Aplikasi** terpisah di tab **Setelan** dengan timeline changelog, link klik langsung, tombol **Buka Repositori GitHub**, dan indikator unduhan. Internet hanya dipakai saat kamu menekan **Cek Pembaruan & Changelog**.
 - **Tema Terang & Gelap (WCAG AA) + Pilihan Bahasa ID/EN**.
 
 ---
 
 ## Cara Pasang
 
-1. Unduh `LibreCAN-v1.5.0.apk` dari halaman [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Unduh `LibreCAN-v1.6.0.apk` dari halaman [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Pasang APK bertanda tangan di Android 8.0 ke atas (API 26+).
 3. Berikan izin Bluetooth saat diminta (di Android 12+ tidak meminta izin lokasi).
 4. Nyalakan modul charger `CAN_`, `CEV_`, atau `ODM_` lalu tekan **Pindai Perangkat**.
@@ -130,6 +132,7 @@ Untuk memeriksa versi terbaru, tekan **Cek Pembaruan & Changelog**. LibreCAN tet
 |---|---|
 | `BLUETOOTH_SCAN` (`neverForLocation`) & `BLUETOOTH_CONNECT` | Memindai dan berkomunikasi dengan modul charger BLE di Android 12+. |
 | `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION` (`maxSdkVersion="30"`) | Khusus kompatibilitas pemindaian BLE di Android 8-11. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS` | Opsional. Dipakai hanya jika kamu mengaktifkan **Pantau di Latar & Notifikasi** di Setelan agar log BLE tetap terekam saat layar mati serta memberi notifikasi selesai/fault. |
 | `INTERNET` & `REQUEST_INSTALL_PACKAGES` | Dipakai **hanya** saat kamu membuka **Setelan -> Cek Pembaruan & Changelog** untuk memeriksa atau memasang rilis resmi dari `github.com/binolus/LibreCAN`. |
 
 LibreCAN tidak menyertakan SDK analitik, pelapor crash, remote debug hook, maupun koneksi jaringan di latar belakang.

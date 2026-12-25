@@ -258,4 +258,78 @@ class CanProtocolTest {
         assertTrue(lines[0].startsWith("timestamp,ov_v,oa_a"))
         assertTrue(lines[1].contains("53.50,20.00,1070.0"))
     }
+
+    @Test
+    fun fanCurveCurrentAxis_scalesDynamicallyWithModuleMaxCurrent() {
+        val draft = id.local.librecan.ui.FanCurveDraft(
+            initialSpeed = 60,
+            maxSpeed = 240,
+            tempAccel = 8,
+            currentAccel = 1.2f,
+            silentEnabled = false,
+            silentMaxFan = 120,
+            silentMaxCurrent = 15
+        )
+        val curve50A = id.local.librecan.ui.FanCurveMath.estimateCurve(
+            draft = draft,
+            axis = id.local.librecan.ui.FanAxisMode.CURRENT,
+            maxCurrent = 50f
+        )
+        assertEquals(0f, curve50A.first().first, 0.01f)
+        assertEquals(50f, curve50A.last().first, 0.01f)
+
+        val curveTiny = id.local.librecan.ui.FanCurveMath.estimateCurve(
+            draft = draft,
+            axis = id.local.librecan.ui.FanAxisMode.CURRENT,
+            maxCurrent = 5f
+        )
+        assertEquals(10f, curveTiny.last().first, 0.01f)
+    }
+
+    @Test
+    fun electricityCost_estimatesAndFormatsIdrCleanly() {
+        val cost = id.local.librecan.data.ElectricityCost.estimateIdr(1680f, 1445)
+        assertEquals(2428L, cost)
+        assertEquals("Rp 2.428", id.local.librecan.data.ElectricityCost.formatIdr(cost))
+        assertEquals("Rp 12.500", id.local.librecan.data.ElectricityCost.formatIdr(12500L))
+        assertEquals(0L, id.local.librecan.data.ElectricityCost.estimateIdr(1000f, 0))
+    }
+
+    @Test
+    fun chargingAlertTracker_firesOnceOnCutoffAndNewHardFault() {
+        val tracker = id.local.librecan.ble.ChargingAlertTracker(minActiveDurationMs = 30_000L)
+
+        // Brief 10s charge -> drop should NOT fire finish alert
+        assertTrue(tracker.evaluate(0L, true, 15f, 0.1f, 8f, emptyList()).isEmpty())
+        assertTrue(tracker.evaluate(10_000L, true, 15f, 0.2f, 16f, emptyList()).isEmpty())
+        assertTrue(tracker.evaluate(15_000L, false, 0f, 0.2f, 16f, emptyList()).isEmpty())
+
+        // Sustained >= 30s charge -> cut-off fires ChargingFinished once
+        assertTrue(tracker.evaluate(20_000L, true, 20f, 0.5f, 40f, emptyList()).isEmpty())
+        assertTrue(tracker.evaluate(55_000L, true, 20f, 1.5f, 126f, emptyList()).isEmpty())
+        val finishEvents = tracker.evaluate(60_000L, true, 0.2f, 1.6f, 134f, emptyList())
+        assertEquals(1, finishEvents.size)
+        assertTrue(finishEvents.first() is id.local.librecan.ble.MonitorAlertEvent.ChargingFinished)
+        // Repeating low current does NOT fire again
+        assertTrue(tracker.evaluate(65_000L, true, 0.1f, 1.6f, 134f, emptyList()).isEmpty())
+
+        // Hard fault fires once; status-only fault does NOT fire
+        val statusOnly = id.local.librecan.protocol.FaultEntry(16, "Status", "Status", isStatusOnly = true)
+        val hardFault = id.local.librecan.protocol.FaultEntry(2, "Kipas", "Fan", isStatusOnly = false)
+        assertTrue(tracker.evaluate(70_000L, true, 0.1f, 1.6f, 134f, listOf(statusOnly)).isEmpty())
+        val faultEvents = tracker.evaluate(75_000L, true, 0.1f, 1.6f, 134f, listOf(hardFault))
+        assertEquals(1, faultEvents.size)
+        assertTrue(faultEvents.first() is id.local.librecan.ble.MonitorAlertEvent.FaultDetected)
+        assertTrue(tracker.evaluate(80_000L, true, 0.1f, 1.6f, 134f, listOf(hardFault)).isEmpty())
+    }
+
+    @Test
+    fun changelogMarkdownRegex_matchesInlineCodeBoldAndUrls() {
+        val line = "See **Full Changelog**: https://github.com/binolus/LibreCAN/commits/v1.6.0 (`AFS`)."
+        val matches = id.local.librecan.ui.INLINE_MD_REGEX.findAll(line).toList()
+        assertEquals(3, matches.size)
+        assertEquals("Full Changelog", matches[0].groups[2]?.value)
+        assertEquals("https://github.com/binolus/LibreCAN/commits/v1.6.0", matches[1].groups[3]?.value)
+        assertEquals("AFS", matches[2].groups[1]?.value)
+    }
 }

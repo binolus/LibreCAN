@@ -34,7 +34,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.text.SimpleDateFormat
 import java.util.ArrayDeque
+import java.util.Date
+import java.util.Locale
+
+data class RawFrameRecord(
+    val timestampMs: Long,
+    val length: Int,
+    val hex: String
+)
 
 data class ScannedDevice(
     val name: String,
@@ -52,6 +61,9 @@ data class AppUiState(
     val devices: List<ScannedDevice> = emptyList(),
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val connectedName: String = "",
+    val connectedAddress: String = "",
+    val deviceAlias: String = "",
+    val presetLabels: Map<Int, String> = emptyMap(),
     val connectionError: String? = null,
     val deviceInfo: DeviceInfo = DeviceInfo(),
     val telemetry: ChargerTelemetry = ChargerTelemetry(),
@@ -61,14 +73,18 @@ data class AppUiState(
     val powerLimitW: Float = 2700f,
     val history: List<HistorySample> = emptyList(),
     val dailySummaries: List<DailySummary> = emptyList(),
+    val rawFrameCount: Int = 0,
     val lastLog: String = ""
-)
+) {
+    val displayName: String get() = deviceAlias.ifBlank { connectedName }
+}
 
 class BleManager(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pinPrefs = context.getSharedPreferences("librecan_pins", Context.MODE_PRIVATE)
     private val appPrefs = context.getSharedPreferences("librecan_prefs", Context.MODE_PRIVATE)
+    private val labelPrefs = context.getSharedPreferences("librecan_labels", Context.MODE_PRIVATE)
     private val telemetryDb = TelemetryDb(context)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
@@ -77,6 +93,9 @@ class BleManager(private val context: Context) {
     private var currentSessionId = System.currentTimeMillis()
     private var lastDbSaveMs = 0L
     private var lastSavedFaultCode = 0
+    private var powerLimitSyncedThisSession = false
+    private var userManuallyDisconnected = false
+    private val rawFrames = ArrayDeque<RawFrameRecord>()
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -282,13 +301,24 @@ class BleManager(private val context: Context) {
             return
         }
         val defaultLocked = appPrefs.getBoolean("default_readonly", true)
+        userManuallyDisconnected = false
+        powerLimitSyncedThisSession = false
         currentSessionId = System.currentTimeMillis()
         lastDbSaveMs = 0L
         lastSavedFaultCode = 0
+        appPrefs.edit()
+            .putString("last_device_mac", device.address)
+            .putString("last_device_name", device.name)
+            .apply()
+        val alias = getDeviceAlias(device.address)
+        val presetsMap = loadPresetLabels(device.address)
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
                 connectedName = device.name,
+                connectedAddress = device.address,
+                deviceAlias = alias,
+                presetLabels = presetsMap,
                 connectionError = null,
                 history = emptyList(),
                 activeFaults = emptyList(),
@@ -296,14 +326,114 @@ class BleManager(private val context: Context) {
             )
         }
         gatt = btDevice.connectGatt(context, false, gattCallback, android.bluetooth.BluetoothDevice.TRANSPORT_LE)
+        if (appPrefs.getBoolean("bg_monitor", false)) {
+            MonitorForegroundService.start(context)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun tryAutoReconnect(): Boolean {
+        if (userManuallyDisconnected) return false
+        if (!appPrefs.getBoolean("auto_reconnect", false)) return false
+        if (_state.value.connectionState != ConnectionState.DISCONNECTED) return false
+        val bt = adapter ?: return false
+        if (!bt.isEnabled) return false
+        val mac = appPrefs.getString("last_device_mac", null)?.takeIf { it.isNotBlank() } ?: return false
+        val name = appPrefs.getString("last_device_name", mac) ?: mac
+        connect(
+            ScannedDevice(
+                name = name,
+                address = mac,
+                rssi = 0,
+                lastSeenMs = System.currentTimeMillis(),
+                supported = true
+            )
+        )
+        return true
+    }
+
+    fun syncBackgroundService(enabled: Boolean) {
+        appPrefs.edit().putBoolean("bg_monitor", enabled).apply()
+        if (enabled && _state.value.connectionState != ConnectionState.DISCONNECTED) {
+            MonitorForegroundService.start(context)
+        } else if (!enabled) {
+            MonitorForegroundService.stop(context)
+        }
+    }
+
+    fun getDeviceAlias(address: String): String {
+        if (address.isBlank()) return ""
+        return labelPrefs.getString("alias_${address.uppercase(Locale.US)}", "") ?: ""
+    }
+
+    fun setDeviceAlias(address: String, alias: String) {
+        if (address.isBlank()) return
+        val clean = alias.trim().take(32)
+        val key = "alias_${address.uppercase(Locale.US)}"
+        labelPrefs.edit().apply {
+            if (clean.isEmpty()) remove(key) else putString(key, clean)
+        }.apply()
+        if (_state.value.connectedAddress.equals(address, ignoreCase = true)) {
+            _state.update { it.copy(deviceAlias = clean) }
+        }
+    }
+
+    private fun loadPresetLabels(address: String): Map<Int, String> {
+        if (address.isBlank()) return emptyMap()
+        val norm = address.uppercase(Locale.US)
+        val map = mutableMapOf<Int, String>()
+        for (slot in 1..4) {
+            val v = labelPrefs.getString("preset_${norm}_$slot", "") ?: ""
+            if (v.isNotBlank()) map[slot] = v
+        }
+        return map
+    }
+
+    fun setPresetLabel(slot: Int, label: String) {
+        val addr = _state.value.connectedAddress
+        if (addr.isBlank() || slot !in 1..4) return
+        val clean = label.trim().take(24)
+        val key = "preset_${addr.uppercase(Locale.US)}_$slot"
+        labelPrefs.edit().apply {
+            if (clean.isEmpty()) remove(key) else putString(key, clean)
+        }.apply()
+        _state.update { st ->
+            val updated = st.presetLabels.toMutableMap()
+            if (clean.isEmpty()) updated.remove(slot) else updated[slot] = clean
+            st.copy(presetLabels = updated)
+        }
+    }
+
+    fun buildDiagnosticReport(appVersion: String): String {
+        val st = _state.value
+        val limits = st.config.limits
+        val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+        val sb = StringBuilder()
+        sb.appendLine("LibreCAN Diagnostics (Offline, No PIN/GPS)")
+        sb.appendLine("App: v$appVersion | Android API ${Build.VERSION.SDK_INT} (${Build.MANUFACTURER} ${Build.MODEL})")
+        sb.appendLine("State: ${st.connectionState} | Device: ${st.connectedName.ifBlank { "-" }}")
+        sb.appendLine("Family: ${st.deviceInfo.canFamily.label} (code=${st.deviceInfo.canType}) | FW: ${"%.2f".format(Locale.US, st.deviceInfo.fwVersion)}")
+        sb.appendLine("Limits: ${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)}V | ${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)}A | ${limits.maxPowerW.toInt()}W")
+        sb.appendLine("Recent RX Frames (${rawFrames.size}):")
+        synchronized(rawFrames) {
+            for (rec in rawFrames) {
+                sb.appendLine("[${timeFmt.format(Date(rec.timestampMs))}] len=${rec.length} ${rec.hex}")
+            }
+        }
+        return sb.toString().trim()
     }
 
     fun disconnect() {
+        userManuallyDisconnected = true
         cleanupGatt()
+        MonitorForegroundService.stop(context)
         _state.update {
             it.copy(
                 connectionState = ConnectionState.DISCONNECTED,
                 connectedName = "",
+                connectedAddress = "",
+                deviceAlias = "",
+                presetLabels = emptyMap(),
                 connectionError = null
             )
         }
@@ -586,7 +716,25 @@ class BleManager(private val context: Context) {
         }
     }
 
+    private fun recordRawFrame(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        val hex = buildString(bytes.size * 2) {
+            for (b in bytes) {
+                append("%02X".format(Locale.US, b.toInt() and 0xFF))
+            }
+        }
+        val count = synchronized(rawFrames) {
+            if (rawFrames.size >= 25) rawFrames.removeFirst()
+            rawFrames.addLast(RawFrameRecord(System.currentTimeMillis(), bytes.size, hex))
+            rawFrames.size
+        }
+        if (_state.value.rawFrameCount != count) {
+            _state.update { it.copy(rawFrameCount = count) }
+        }
+    }
+
     private fun handleIncoming(bytes: ByteArray) {
+        recordRawFrame(bytes)
         when (val decoded = CanProtocol.decode(bytes)) {
             is DecodedFrame.Fast -> {
                 _state.update { st ->
@@ -646,13 +794,21 @@ class BleManager(private val context: Context) {
                     "RX Config: loggedIn=${decoded.loggedIn} slot=${decoded.activeSlot} presets=${decoded.presets.map { "${it.voltage}V/${it.current}A" }} limits=${decoded.limits}"
                 )
                 _state.update { st ->
+                    val newLimits = decoded.limits ?: st.config.limits
+                    val syncedPowerLimit = if (!powerLimitSyncedThisSession && decoded.limits != null && decoded.limits.maxPowerW > 0f) {
+                        powerLimitSyncedThisSession = true
+                        decoded.limits.maxPowerW
+                    } else {
+                        st.powerLimitW.coerceAtMost(newLimits.maxPowerW.coerceAtLeast(300f))
+                    }
                     st.copy(
+                        powerLimitW = syncedPowerLimit,
                         config = st.config.copy(
                             loggedIn = decoded.loggedIn,
                             deviceLangEn = decoded.deviceLangEn,
                             activeSlot = if (decoded.activeSlot in 1..4) decoded.activeSlot else st.config.activeSlot,
                             presets = if (decoded.presets.isNotEmpty()) decoded.presets else st.config.presets,
-                            limits = decoded.limits ?: st.config.limits,
+                            limits = newLimits,
                             twoStageVoltage = decoded.twoStageVoltage,
                             twoStageCurrent = decoded.twoStageCurrent,
                             softStartSec = decoded.softStartSec,

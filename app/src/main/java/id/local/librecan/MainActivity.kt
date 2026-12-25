@@ -1,9 +1,15 @@
 package id.local.librecan
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,17 +80,21 @@ import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var bleManager: BleManager
+    private val bleManager: BleManager
+        get() = (application as LibreCanApp).bleManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        bleManager = BleManager(this)
 
         setContent {
             val prefs = remember { getSharedPreferences("librecan_prefs", MODE_PRIVATE) }
             var darkTheme by rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
+            var keepScreenOn by rememberSaveable { mutableStateOf(prefs.getBoolean("keep_screen_on", false)) }
             var defaultReadOnly by rememberSaveable { mutableStateOf(prefs.getBoolean("default_readonly", true)) }
+            var autoReconnect by rememberSaveable { mutableStateOf(prefs.getBoolean("auto_reconnect", false)) }
+            var bgMonitor by rememberSaveable { mutableStateOf(prefs.getBoolean("bg_monitor", false)) }
+            var tariffPerKwh by rememberSaveable { mutableIntStateOf(prefs.getInt("tariff_idr_kwh", 0)) }
             var retentionDays by rememberSaveable { mutableIntStateOf(prefs.getInt("retention_days", 30)) }
             var lang by rememberSaveable {
                 mutableStateOf(if (prefs.getString("lang", "ID") == "EN") AppLang.EN else AppLang.ID)
@@ -95,10 +106,69 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.0" }
-                    .getOrDefault("1.5.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.6.0" }
+                    .getOrDefault("1.6.0")
             }
             var updateState by remember { mutableStateOf(UpdateUiState()) }
+
+            fun openGitHubRepo() {
+                val url = "https://github.com/${GitHubUpdateChecker.DEFAULT_REPO}"
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            }
+
+            fun copyDiagnostics() {
+                val report = bleManager.buildDiagnosticReport(appVersion)
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("LibreCAN Diagnostics", report))
+                Toast.makeText(
+                    this,
+                    if (lang == AppLang.ID) "Log diagnostik BLE disalin ke clipboard" else "BLE diagnostic log copied to clipboard",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            val notifPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                bgMonitor = granted
+                bleManager.syncBackgroundService(granted)
+                if (!granted) {
+                    Toast.makeText(
+                        this,
+                        if (lang == AppLang.ID) "Izin notifikasi diperlukan untuk pantauan latar" else "Notification permission required for background monitor",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+
+            fun toggleBackgroundMonitor(enable: Boolean) {
+                if (!enable) {
+                    bgMonitor = false
+                    bleManager.syncBackgroundService(false)
+                    return
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    bgMonitor = true
+                    bleManager.syncBackgroundService(true)
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                if (autoReconnect) {
+                    val hasPerms = requiredBlePermissions().all {
+                        ContextCompat.checkSelfPermission(this@MainActivity, it) == PackageManager.PERMISSION_GRANTED
+                    }
+                    if (hasPerms && bleManager.tryAutoReconnect()) {
+                        currentTab = 1
+                    }
+                }
+            }
 
             fun checkForUpdates() {
                 updateState = updateState.copy(
@@ -215,6 +285,11 @@ class MainActivity : ComponentActivity() {
                     val controller = WindowCompat.getInsetsController(window, view)
                     controller.isAppearanceLightStatusBars = !darkTheme
                     controller.isAppearanceLightNavigationBars = !darkTheme
+                    if (keepScreenOn) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
                 }
                 Column(
                     modifier = Modifier
@@ -252,6 +327,7 @@ class MainActivity : ComponentActivity() {
                             lang = lang,
                             onRetry = { checkForUpdates() },
                             onDownload = { downloadAndInstallUpdate() },
+                            onOpenRepo = { openGitHubRepo() },
                             onBack = { updateState = updateState.copy(visible = false) },
                             modifier = Modifier
                                 .weight(1f)
@@ -263,6 +339,7 @@ class MainActivity : ComponentActivity() {
                                 0 -> ScannerScreen(
                                     state = state,
                                     lang = lang,
+                                    resolveAlias = { mac -> bleManager.getDeviceAlias(mac) },
                                     onScanClick = { requestScan() },
                                     onDeviceClick = {
                                         bleManager.connect(it)
@@ -274,9 +351,16 @@ class MainActivity : ComponentActivity() {
                                 1 -> MonitorScreen(
                                     state = state,
                                     lang = lang,
+                                    tariffPerKwh = tariffPerKwh,
                                     onSetReadOnly = { bleManager.setReadOnlyLock(it) },
                                     onSetOutput = { bleManager.setPowerOutput(it) },
-                                    onSetPreset = { s, v, a -> bleManager.setPreset(s, v, a) },
+                                    onSetPreset = { s, v, a, lbl ->
+                                        bleManager.setPresetLabel(s, lbl)
+                                        bleManager.setPreset(s, v, a)
+                                    },
+                                    onRenameDevice = { alias ->
+                                        bleManager.setDeviceAlias(state.connectedAddress, alias)
+                                    },
                                     onSetPowerLimit = { bleManager.setPowerLimit(it) },
                                     onSetTwoStage = { en, v, a -> bleManager.setTwoStage(en, v, a) },
                                     onSetSoftStart = { bleManager.setSoftStart(it) },
@@ -290,6 +374,7 @@ class MainActivity : ComponentActivity() {
                                 2 -> HistoryScreen(
                                     state = state,
                                     lang = lang,
+                                    tariffPerKwh = tariffPerKwh,
                                     onLoadHourly = { day -> bleManager.getHourlySummaries(day) },
                                     onLoadHourSamples = { day, hr -> bleManager.getSamplesForHour(day, hr) },
                                     onExportDayCsv = { day ->
@@ -306,13 +391,22 @@ class MainActivity : ComponentActivity() {
                                 else -> SettingsScreen(
                                     appVersion = appVersion,
                                     darkTheme = darkTheme,
+                                    keepScreenOn = keepScreenOn,
                                     lang = lang,
                                     defaultReadOnly = defaultReadOnly,
+                                    autoReconnect = autoReconnect,
+                                    bgMonitor = bgMonitor,
+                                    tariffPerKwh = tariffPerKwh,
                                     retentionDays = retentionDays,
                                     storedDayCount = state.dailySummaries.size,
+                                    rawFrameCount = state.rawFrameCount,
                                     onToggleTheme = { enabled ->
                                         darkTheme = enabled
                                         prefs.edit().putBoolean("dark", enabled).apply()
+                                    },
+                                    onToggleKeepScreenOn = { enabled ->
+                                        keepScreenOn = enabled
+                                        prefs.edit().putBoolean("keep_screen_on", enabled).apply()
                                     },
                                     onToggleLang = { chosen ->
                                         lang = chosen
@@ -322,11 +416,24 @@ class MainActivity : ComponentActivity() {
                                         defaultReadOnly = locked
                                         prefs.edit().putBoolean("default_readonly", locked).apply()
                                     },
+                                    onToggleAutoReconnect = { enabled ->
+                                        autoReconnect = enabled
+                                        prefs.edit().putBoolean("auto_reconnect", enabled).apply()
+                                    },
+                                    onToggleBgMonitor = { enabled ->
+                                        toggleBackgroundMonitor(enabled)
+                                    },
+                                    onChangeTariffPerKwh = { rate ->
+                                        tariffPerKwh = rate
+                                        prefs.edit().putInt("tariff_idr_kwh", rate).apply()
+                                    },
                                     onChangeRetentionDays = { daysVal ->
                                         retentionDays = daysVal
                                         bleManager.applyRetentionDays(daysVal)
                                     },
                                     onCheckUpdates = { checkForUpdates() },
+                                    onOpenRepo = { openGitHubRepo() },
+                                    onCopyDiagnostics = { copyDiagnostics() },
                                     onClearAllHistory = { bleManager.clearHistory() }
                                 )
                             }
@@ -362,7 +469,11 @@ class MainActivity : ComponentActivity() {
         }
 
     override fun onDestroy() {
-        bleManager.release()
+        val bgEnabled = getSharedPreferences("librecan_prefs", MODE_PRIVATE).getBoolean("bg_monitor", false)
+        if (!bgEnabled && isFinishing) {
+            bleManager.stopScan()
+            bleManager.disconnect()
+        }
         super.onDestroy()
     }
 }

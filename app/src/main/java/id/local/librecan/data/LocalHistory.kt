@@ -107,3 +107,21 @@ object LocalHistoryCsv {
         deviceId = deviceId
     )
 }
+
+object ElectricityCost {
+    fun estimateIdr(energyWh: Float, tariffPerKwh: Int): Long {
+        if (energyWh <= 0f || tariffPerKwh <= 0) return 0L
+        return kotlin.math.round((energyWh / 1000.0) * tariffPerKwh).toLong()
+    }
+
+    fun formatIdr(rupiah: Long): String {
+        val sign = if (rupiah < 0) "-" else ""
+        val digits = kotlin.math.abs(rupiah).toString()
+        val sb = StringBuilder()
+        for (i in digits.indices) {
+            if (i > 0 && (digits.length - i) % 3 == 0) sb.append('.')
+            sb.append(digits[i])
+        }
+        return "${sign}Rp $sb"
+    }
+}

@@ -68,6 +68,7 @@ object FanCurveMath {
     fun estimateCurve(
         draft: FanCurveDraft,
         axis: FanAxisMode,
+        maxCurrent: Float = 30f,
         points: Int = 25
     ): List<Pair<Float, Float>> {
         val lfs = draft.initialSpeed.coerceIn(20, 200).toFloat()
@@ -78,7 +79,7 @@ object FanCurveMath {
         val floor = minOf(lfs, ceiling)
 
         val xMin = if (axis == FanAxisMode.TEMP) 25f else 0f
-        val xMax = if (axis == FanAxisMode.TEMP) 85f else 30f
+        val xMax = if (axis == FanAxisMode.TEMP) 85f else maxCurrent.coerceAtLeast(10f)
 
         return (0 until points).map { idx ->
             val ratio = idx.toFloat() / (points - 1).coerceAtLeast(1)
@@ -116,8 +117,11 @@ fun FanCurveDialog(
     var muf by remember { mutableIntStateOf(config.silentMaxFan.coerceIn(50, 200)) }
     var mua by remember { mutableIntStateOf(config.silentMaxCurrent.coerceIn(5, 255)) }
 
+    val maxCurrentAxis = config.limits.maxCurrent.coerceAtLeast(10f)
     val draft = FanCurveDraft(lfs, mfs, ufs, afs, silentOn, muf, mua)
-    val curvePoints = remember(draft, axis) { FanCurveMath.estimateCurve(draft, axis) }
+    val curvePoints = remember(draft, axis, maxCurrentAxis) {
+        FanCurveMath.estimateCurve(draft, axis, maxCurrent = maxCurrentAxis)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -296,7 +300,7 @@ fun FanCurveDialog(
                         color = c.inkSecondary
                     )
                     Text(
-                        text = if (axis == FanAxisMode.TEMP) "85 °C" else "30 A",
+                        text = if (axis == FanAxisMode.TEMP) "85 °C" else "${maxCurrentAxis.roundToInt()} A",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkTertiary
                     )

@@ -54,11 +54,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +92,7 @@ internal sealed interface ChangelogBlock {
     data class Paragraph(val text: String) : ChangelogBlock
 }
 
-private val INLINE_MD_REGEX = Regex("""`([^`]+)`|\*\*(.+?)\*\*""")
+internal val INLINE_MD_REGEX = Regex("""`([^`]+)`|\*\*(.+?)\*\*|(https?://[^\s)]+)""")
 
 internal fun parseMarkdownBlocks(raw: String): List<ChangelogBlock> {
     val result = mutableListOf<ChangelogBlock>()
@@ -121,6 +125,7 @@ private fun rememberFormattedMarkdownText(text: String): AnnotatedString {
             }
             val codeText = match.groups[1]?.value
             val boldText = match.groups[2]?.value
+            val urlText = match.groups[3]?.value
             when {
                 codeText != null -> {
                     withStyle(
@@ -135,6 +140,26 @@ private fun rememberFormattedMarkdownText(text: String): AnnotatedString {
                 boldText != null -> {
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.ink)) {
                         append(boldText)
+                    }
+                }
+                urlText != null -> {
+                    val cleanUrl = urlText.trimEnd('.', ',', ';')
+                    withLink(
+                        LinkAnnotation.Url(
+                            url = cleanUrl,
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = c.accent,
+                                    textDecoration = TextDecoration.Underline,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            )
+                        )
+                    ) {
+                        append(cleanUrl)
+                    }
+                    if (cleanUrl.length < urlText.length) {
+                        append(urlText.substring(cleanUrl.length))
                     }
                 }
             }
@@ -156,6 +181,7 @@ fun UpdateScreen(
     lang: AppLang,
     onRetry: () -> Unit,
     onDownload: () -> Unit,
+    onOpenRepo: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -218,7 +244,9 @@ fun UpdateScreen(
                 Text(
                     text = "$repoSlug  |  $targetVersion",
                     style = MaterialTheme.typography.bodySmall,
-                    color = c.inkSecondary
+                    color = c.accent,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable(onClick = onOpenRepo)
                 )
             }
         }
