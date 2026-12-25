@@ -1,0 +1,103 @@
+# LibreCAN
+
+[English](README.md) | [Bahasa Indonesia](README.id.md)
+
+**Aplikasi Android native 1,14 MB untuk mengontrol modul charger BLE CAN / Huawei. Tanpa telemetri cloud, tanpa pelacakan GPS, tanpa bloat mini-app.**
+
+[![Rilis Terbaru](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
+[![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.14_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#cara-pasang)
+[![Telemetri](https://img.shields.io/badge/Telemetri_Cloud-Nihil-137333?style=flat-square)](#privasi-dan-izin)
+
+---
+
+## Latar Belakang
+
+Hasil analisis statis terhadap APK asli `CAN-Control` (`com.cxjdwx.cancontrol` v2.2.6, **103,37 MB**) menunjukkan bahwa hanya **0,63 MB** (0,6%) yang merupakan kode aplikasi charger. Sisanya adalah kontainer WeChat Mini Program (Tencent Donut/SaaA) yang membawa mesin XWeb, V8, Skia, runtime iklan, dan aset Tencent Maps.
+
+Saat dibuka, aplikasi asli tersebut juga:
+- membuat akun tamu anonim ke server jarak jauh meski pengguna tidak pernah login,
+- menjaga koneksi WebSocket tetap terbuka ke `cancontrol.cn`,
+- mengambil koordinat GPS ponsel lalu menyisipkannya ke paket data BLE sebelum diunggah, serta
+- meminta 25 izin Android termasuk kontak, kamera, mikrofon, dan status telepon.
+
+**LibreCAN** ditulis ulang dari nol (clean-room) memakai Android native Kotlin + Jetpack Compose, berfokus penuh pada komunikasi BLE lokal.
+
+### Perbandingan Terukur
+
+| Aspek | Aplikasi Asli (v2.2.6) | LibreCAN (v1.5.0) |
+|---|---|---|
+| Arsitektur | WeChat Mini Program di kontainer Tencent SaaA | Android Native (Kotlin + Jetpack Compose) |
+| Ukuran APK Release | 103,37 MB | **1,14 MB** (98,9% lebih kecil) |
+| Izin Android | 25 izin (kontak, kamera, mikrofon, status telepon, dll.) | BLE Scan (`neverForLocation`), BLE Connect, dan updater GitHub manual |
+| Koneksi Cloud / WebSocket | Selalu terhubung ke `wss://cancontrol.cn` | **Tidak ada** |
+| Pengumpulan Lokasi GPS | Mengambil GPS WGS84 dan mengunggah ke server | **Tidak ada** |
+| Riwayat Pengisian | Tersimpan di server cloud | SQLite lokal bawaan Android (per hari & per jam) + ekspor CSV |
+
+---
+
+## Fitur Utama
+
+- **Kontrol BLE GATT Langsung**: Memindai dan terhubung ke modul `CAN_`, `CEV_`, dan `ODM_` lewat service `0xFFF0` (`FFF2` write, `FFF1` notify, MTU `265`, jeda antrean `100 ms`). Mendukung auto-login PIN tersimpan per perangkat (default pabrik `0000`) dengan deteksi prefix `FF` / `A0` otomatis.
+- **Telemetri Real-Time**: Tampilan angka tabular untuk tegangan, arus, daya, dan efisiensi output, ditambah input AC (V/A/W), suhu keluar/masuk, SOC, energi sesi (Ah/Wh), dan total kWh.
+- **Kontrol Berbasis Keselamatan**:
+  - **Kunci Baca-Saja** aktif otomatis saat baru terhubung (bisa diatur di Setelan).
+  - Dialog konfirmasi sebelum menyalakan atau mematikan output DC.
+  - **Slider dengan tombol halus `-` / `+`** dan preview daya otomatis (`V x A`) untuk Preset 1-4, pengisian **Two-Stage**, **Batas Daya**, **Soft Start** (`5-20 detik`), dan **Tunda Mati** (`0-600 min`). Tidak ada perintah BLE yang terkirim selama menggeser; perubahan hanya dikirim saat tombol **OK / Terapkan** ditekan.
+- **Editor Kurva Kipas Interaktif**: Grafik estimasi kurva kipas (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0, dan plafon Mode Hening `MUF` 50-200) dengan titik yang bisa digeser, pilihan sumbu Suhu/Arus, serta preset 1-tap (*Hening*, *Standar*, *Dingin*).
+- **Decoder Peringatan Fault**: Menerjemahkan bitmask gangguan Huawei `HW48XX` dan ZTE `ZX48XX` menjadi teks peringatan bahasa Indonesia/Inggris yang jelas beserta dot indikator di tab Monitor.
+- **Riwayat Lokal Per Hari & Per Jam (SQLite)**: Perekaman adaptif lokal (tiap 5 detik saat mengisi aktif, 30 detik saat standby, dan segera saat status fault berubah). Pilih tanggal untuk melihat ringkasan harian, grafik per jam (`00:00-23:59`), grafik garis + log detail tiap jam, atur retensi (`30 Hari` / `90 Hari` / `Semua`), hapus per tanggal, dan ekspor CSV via Storage Access Framework.
+- **Pembaruan GitHub Manual**: Kartu **Pembaruan Aplikasi** terpisah di tab **Setelan** dengan tampilan timeline changelog dan indikator unduhan. Internet hanya dipakai saat kamu menekan **Cek Pembaruan & Changelog**.
+- **Tema Terang & Gelap (WCAG AA) + Pilihan Bahasa ID/EN**.
+
+---
+
+## Cara Pasang
+
+1. Unduh `LibreCAN-v1.5.0.apk` dari halaman [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+2. Pasang APK bertanda tangan di Android 8.0 ke atas (API 26+).
+3. Berikan izin Bluetooth saat diminta (di Android 12+ tidak meminta izin lokasi).
+4. Nyalakan modul charger `CAN_`, `CEV_`, atau `ODM_` lalu tekan **Pindai Perangkat**.
+
+---
+
+## Privasi dan Izin
+
+| Izin | Kegunaan |
+|---|---|
+| `BLUETOOTH_SCAN` (`neverForLocation`) & `BLUETOOTH_CONNECT` | Memindai dan berkomunikasi dengan modul charger BLE di Android 12+. |
+| `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION` (`maxSdkVersion="30"`) | Khusus kompatibilitas pemindaian BLE di Android 8-11. |
+| `INTERNET` & `REQUEST_INSTALL_PACKAGES` | Dipakai **hanya** saat kamu membuka **Setelan -> Cek Pembaruan & Changelog** untuk memeriksa atau memasang rilis resmi dari `github.com/binolus/LibreCAN`. |
+
+LibreCAN tidak menyertakan SDK analitik, pelapor crash, remote debug hook, maupun koneksi jaringan di latar belakang.
+
+---
+
+## Build dari Source Code
+
+Membutuhkan JDK 21, Android SDK (API 35), dan Gradle 8.10.2:
+
+```bash
+gradle testDebugUnitTest assembleRelease
+```
+
+Signing release membaca file lokal `keystore.properties` (diabaikan oleh Git):
+
+```properties
+storeFile=signing/librecan-release.jks
+storePassword=...
+keyAlias=librecan
+keyPassword=...
+```
+
+Jika `keystore.properties` tidak tersedia, build release otomatis menggunakan keystore debug.
+
+### Rilis Otomatis via GitHub Actions
+
+Push tag dengan format `v*` akan memicu `.github/workflows/release.yml` untuk menjalankan unit test, mendekode keystore dari GitHub Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), membangun APK bertanda tangan, dan menerbitkan GitHub Release.
+
+---
+
+## Catatan
+
+LibreCAN adalah implementasi clean-room independen untuk interoperabilitas, privasi, dan pemantauan hardware lokal. Aplikasi ini tidak berafiliasi dengan Huawei maupun CAN-Control. Selalu periksa batas tegangan dan arus baterai sebelum mengaktifkan output daya tinggi.
