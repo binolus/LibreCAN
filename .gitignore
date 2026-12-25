@@ -15,3 +15,6 @@ signing/*.jks
 *.jks
 *.keystore
 *.backup.txt
+
+# Local planning notes (keep local only)
+ROADMAP.md
