@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.local.librecan.protocol.AppLang
 import id.local.librecan.ui.theme.LocalLibreCanColors
+import id.local.librecan.update.ChangelogLocalizer
 import id.local.librecan.update.ReleaseEntry
 import id.local.librecan.update.UpdateInfo
 import java.util.Locale
@@ -92,13 +95,16 @@ internal sealed interface ChangelogBlock {
     data class Paragraph(val text: String) : ChangelogBlock
 }
 
-internal val INLINE_MD_REGEX = Regex("""`([^`]+)`|\*\*(.+?)\*\*|(https?://[^\s)]+)""")
+internal val INLINE_MD_REGEX = Regex("""`([^`]+)`|\*\*(.+?)\*\*|(https?://[^\s)]+)|(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)""")
+private val HORIZONTAL_RULE_REGEX = Regex("""^([-*_])(?:\s*\1){2,}$""")
+private val HTML_COMMENT_REGEX = Regex("""^<!--.*-->$""")
 
 internal fun parseMarkdownBlocks(raw: String): List<ChangelogBlock> {
     val result = mutableListOf<ChangelogBlock>()
     raw.lines().forEach { line ->
         val trimmed = line.trim()
         if (trimmed.isEmpty()) return@forEach
+        if (HORIZONTAL_RULE_REGEX.matches(trimmed) || HTML_COMMENT_REGEX.matches(trimmed)) return@forEach
         when {
             trimmed.startsWith("#") -> {
                 val heading = trimmed.trimStart('#').trim()
@@ -117,55 +123,63 @@ internal fun parseMarkdownBlocks(raw: String): List<ChangelogBlock> {
 @Composable
 private fun rememberFormattedMarkdownText(text: String): AnnotatedString {
     val c = LocalLibreCanColors.current
-    return buildAnnotatedString {
-        var cursor = 0
-        for (match in INLINE_MD_REGEX.findAll(text)) {
-            if (match.range.first > cursor) {
-                append(text.substring(cursor, match.range.first))
-            }
-            val codeText = match.groups[1]?.value
-            val boldText = match.groups[2]?.value
-            val urlText = match.groups[3]?.value
-            when {
-                codeText != null -> {
-                    withStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            background = c.panel,
-                            color = c.ink
-                        )
-                    ) { append(" $codeText ") }
+    return remember(text, c) {
+        buildAnnotatedString {
+            var cursor = 0
+            for (match in INLINE_MD_REGEX.findAll(text)) {
+                if (match.range.first > cursor) {
+                    append(text.substring(cursor, match.range.first))
                 }
-                boldText != null -> {
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.ink)) {
-                        append(boldText)
+                val codeText = match.groups[1]?.value
+                val boldText = match.groups[2]?.value
+                val urlText = match.groups[3]?.value
+                val italicText = match.groups[4]?.value
+                when {
+                    codeText != null -> {
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                background = c.panel,
+                                color = c.ink
+                            )
+                        ) { append(" $codeText ") }
                     }
-                }
-                urlText != null -> {
-                    val cleanUrl = urlText.trimEnd('.', ',', ';')
-                    withLink(
-                        LinkAnnotation.Url(
-                            url = cleanUrl,
-                            styles = TextLinkStyles(
-                                style = SpanStyle(
-                                    color = c.accent,
-                                    textDecoration = TextDecoration.Underline,
-                                    fontWeight = FontWeight.Medium
+                    boldText != null -> {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.ink)) {
+                            append(boldText)
+                        }
+                    }
+                    urlText != null -> {
+                        val cleanUrl = urlText.trimEnd('.', ',', ';')
+                        withLink(
+                            LinkAnnotation.Url(
+                                url = cleanUrl,
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(
+                                        color = c.accent,
+                                        textDecoration = TextDecoration.Underline,
+                                        fontWeight = FontWeight.Medium
+                                    )
                                 )
                             )
-                        )
-                    ) {
-                        append(cleanUrl)
+                        ) {
+                            append(cleanUrl)
+                        }
+                        if (cleanUrl.length < urlText.length) {
+                            append(urlText.substring(cleanUrl.length))
+                        }
                     }
-                    if (cleanUrl.length < urlText.length) {
-                        append(urlText.substring(cleanUrl.length))
+                    italicText != null -> {
+                        withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = c.ink)) {
+                            append(italicText)
+                        }
                     }
                 }
+                cursor = match.range.last + 1
             }
-            cursor = match.range.last + 1
+            if (cursor < text.length) append(text.substring(cursor))
         }
-        if (cursor < text.length) append(text.substring(cursor))
     }
 }
 
@@ -407,6 +421,7 @@ fun UpdateScreen(
                                     val isInstalled = entry.versionTag.removePrefix("v").removePrefix("V") == appVersion
                                     ChangelogTimelineNode(
                                         entry = entry,
+                                        lang = lang,
                                         isFirst = idx == 0,
                                         isLast = idx == state.releaseHistory.lastIndex,
                                         isInstalled = isInstalled,
@@ -593,6 +608,7 @@ private fun DownloadRingStage(
 @Composable
 private fun ChangelogTimelineNode(
     entry: ReleaseEntry,
+    lang: AppLang,
     isFirst: Boolean,
     isLast: Boolean,
     isInstalled: Boolean,
@@ -600,7 +616,10 @@ private fun ChangelogTimelineNode(
 ) {
     val c = LocalLibreCanColors.current
     val nodeColor = if (isFirst || isInstalled) c.accent else c.inkTertiary
-    val blocks = parseMarkdownBlocks(entry.releaseNotes)
+    val localizedNotes = remember(entry.versionTag, entry.releaseNotes, lang) {
+        ChangelogLocalizer.localize(entry.versionTag, entry.releaseNotes, lang)
+    }
+    val blocks = remember(localizedNotes) { parseMarkdownBlocks(localizedNotes) }
 
     Row(
         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -669,39 +688,47 @@ private fun ChangelogTimelineNode(
                 }
             }
 
-            blocks.forEach { block ->
-                when (block) {
-                    is ChangelogBlock.Heading -> Text(
-                        text = block.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.accent,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    is ChangelogBlock.Bullet -> Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 7.dp)
-                                .size(4.dp)
-                                .clip(CircleShape)
-                                .background(c.accent)
+            if (blocks.isEmpty()) {
+                Text(
+                    text = if (lang == AppLang.ID) "Tidak ada catatan rilis." else "No release notes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkTertiary
+                )
+            } else {
+                blocks.forEach { block ->
+                    when (block) {
+                        is ChangelogBlock.Heading -> Text(
+                            text = block.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.accent,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
-                        Text(
+                        is ChangelogBlock.Bullet -> Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 7.dp)
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(c.accent)
+                            )
+                            Text(
+                                text = rememberFormattedMarkdownText(block.text),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        is ChangelogBlock.Paragraph -> Text(
                             text = rememberFormattedMarkdownText(block.text),
                             style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary,
-                            modifier = Modifier.weight(1f)
+                            color = c.inkSecondary
                         )
                     }
-                    is ChangelogBlock.Paragraph -> Text(
-                        text = rememberFormattedMarkdownText(block.text),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
                 }
             }
         }

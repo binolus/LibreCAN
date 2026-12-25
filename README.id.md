@@ -34,7 +34,7 @@ Saat dibuka, aplikasi asli tersebut juga:
 
 ### Perbandingan Terukur
 
-| Aspek | Aplikasi Asli (v2.2.6) | LibreCAN (v1.6.0) |
+| Aspek | Aplikasi Asli (v2.2.6) | LibreCAN (v1.7.0) |
 |---|---|---|
 | Arsitektur | WeChat Mini Program di kontainer Tencent SaaA | Android Native (Kotlin + Jetpack Compose) |
 | Ukuran APK Release | 103,37 MB | **1,18 MB** (98,9% lebih kecil) |
@@ -58,14 +58,15 @@ Saat dibuka, aplikasi asli tersebut juga:
 - **Riwayat Lokal Per Hari & Per Jam (SQLite) + Estimasi Biaya**: Perekaman adaptif lokal (tiap 5 detik saat mengisi aktif, 30 detik saat standby, dan segera saat status fault berubah). Pilih tanggal untuk melihat ringkasan harian, estimasi biaya listrik (`Rp/kWh`), grafik per jam (`00:00-23:59`), grafik garis + log detail tiap jam, atur retensi (`30 Hari` / `90 Hari` / `Semua`), hapus per tanggal, dan ekspor CSV via Storage Access Framework.
 - **Pantau di Latar & Notifikasi (Opsional)**: Layanan foreground lokal agar log SQLite tetap berjalan saat layar mati, disertai notifikasi saat pengisian selesai/cut-off atau muncul gangguan.
 - **Label Kustom, Keep Screen On, Auto-Reconnect, & Diagnostik BLE**: Simpan alias charger dan nama Preset 1-4 di HP, aktifkan layar tetap menyala dan sambung otomatis, serta salin 25 frame hex RX terakhir (tanpa PIN/GPS) untuk laporan bug.
-- **Pembaruan GitHub Manual & Tautan Langsung**: Kartu **Pembaruan Aplikasi** terpisah di tab **Setelan** dengan timeline changelog, link klik langsung, tombol **Buka Repositori GitHub**, dan indikator unduhan. Internet hanya dipakai saat kamu menekan **Cek Pembaruan & Changelog**.
+- **Pembaruan GitHub Manual & Changelog Bilingual (ID/EN)**: Kartu **Pembaruan Aplikasi** terpisah di tab **Setelan** dengan timeline changelog otomatis mengikuti bahasa aplikasi (ID/EN), link klik langsung, tombol **Buka Repositori GitHub**, dan indikator unduhan. Internet hanya dipakai saat kamu menekan **Cek Pembaruan & Changelog**.
+- **Navigasi Tombol Back Pintar & Konfirmasi Keluar**: Tombol Back menutup layar detail lebih dulu, menelusuri riwayat tab sebelumnya (atau kembali ke Monitor/Perangkat), lalu menampilkan konfirmasi Toast tekan kembali sekali lagi sebelum menutup aplikasi.
 - **Tema Terang & Gelap (WCAG AA) + Pilihan Bahasa ID/EN**.
 
 ---
 
 ## Cara Pasang
 
-1. Unduh `LibreCAN-v1.6.0.apk` dari halaman [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Unduh `LibreCAN-v1.7.0.apk` dari halaman [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Pasang APK bertanda tangan di Android 8.0 ke atas (API 26+).
 3. Berikan izin Bluetooth saat diminta (di Android 12+ tidak meminta izin lokasi).
 4. Nyalakan modul charger `CAN_`, `CEV_`, atau `ODM_` lalu tekan **Pindai Perangkat**.

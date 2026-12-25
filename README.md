@@ -34,7 +34,7 @@ On launch, the stock app also:
 
 ### Measured Comparison
 
-| Metric | Stock App (v2.2.6) | LibreCAN (v1.6.0) |
+| Metric | Stock App (v2.2.6) | LibreCAN (v1.7.0) |
 |---|---|---|
 | Architecture | WeChat Mini Program in Tencent SaaA container | Native Android (Kotlin + Jetpack Compose) |
 | Release APK Size | 103.37 MB | **1.18 MB** (98.9% smaller) |
@@ -58,14 +58,15 @@ On launch, the stock app also:
 - **Local Daily & Hourly History (SQLite) + Cost Estimate**: Adaptive local recording (5 s while actively charging, 30 s in standby, immediate on fault change). Browse by calendar day, inspect hourly bars (`00:00-23:59`), view per-hour line charts and sample logs, estimate local charging cost (`Rp/kWh`), set retention (`30` / `90` days / `Keep All`), and export CSV via Android Storage Access Framework.
 - **Optional Background Monitoring & Alerts**: Keep BLE telemetry and SQLite logging active with the screen off via a local foreground service, with alerts when charging finishes or a hard fault occurs.
 - **Custom Labels, Keep Screen On, Auto-Reconnect, & Offline Diagnostics**: Save local charger aliases and Preset 1-4 names, toggle Keep Screen On and Auto-Reconnect, and copy the last 25 raw RX hex frames (no PIN/GPS) for GitHub Issue debugging.
-- **Manual GitHub Updates & Clickable Links**: Dedicated **App Updates** card in Settings with a changelog timeline, clickable links, download progress ring, and direct GitHub Repository button. Network is only accessed when you tap **Check Updates**.
+- **Manual GitHub Updates & Bilingual Changelog (ID/EN)**: Dedicated **App Updates** card in Settings with an automatic ID/EN changelog timeline matching the app language, clickable links, download progress ring, and direct GitHub Repository button. Network is only accessed when you tap **Check Updates**.
+- **Smart Back Navigation & Exit Confirmation**: Pressing Back closes detail screens first, retraces previously visited tabs (or steps back to Monitor/Devices), and asks for a second Back press via Toast before exiting.
 - **Light & Dark Themes (WCAG AA) + ID/EN Language Switch**.
 
 ---
 
 ## Installation
 
-1. Download `LibreCAN-v1.6.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v1.7.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install the signed APK on Android 8.0+ (API 26 or newer).
 3. Grant Bluetooth scan/connect permission when prompted (Android 12+ does not require location permission).
 4. Power on your `CAN_`, `CEV_`, or `ODM_` charger module and tap **Scan Devices**.

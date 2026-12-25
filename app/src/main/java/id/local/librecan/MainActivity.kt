@@ -9,9 +9,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -45,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,8 +67,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import id.local.librecan.ble.BleManager
+import id.local.librecan.ble.ConnectionState
 import id.local.librecan.data.LocalHistoryCsv
 import id.local.librecan.protocol.AppLang
+import id.local.librecan.ui.AppTabs
+import id.local.librecan.ui.BackAction
+import id.local.librecan.ui.BackNavState
+import id.local.librecan.ui.BackNavigation
 import id.local.librecan.ui.HistoryScreen
 import id.local.librecan.ui.MonitorScreen
 import id.local.librecan.ui.ScannerScreen
@@ -99,17 +108,95 @@ class MainActivity : ComponentActivity() {
             var lang by rememberSaveable {
                 mutableStateOf(if (prefs.getString("lang", "ID") == "EN") AppLang.EN else AppLang.ID)
             }
-            var currentTab by rememberSaveable { mutableIntStateOf(0) }
+            val navStateSaver = remember {
+                listSaver<BackNavState, Int>(
+                    save = { listOf(it.currentTab) + it.tabHistory },
+                    restore = { saved ->
+                        val tab = saved.firstOrNull()?.coerceIn(AppTabs.DEVICES, AppTabs.SETTINGS) ?: AppTabs.DEVICES
+                        val history = if (saved.size > 1) saved.drop(1) else emptyList()
+                        BackNavState(currentTab = tab, tabHistory = history, lastExitPromptMs = null)
+                    }
+                )
+            }
+            var navState by rememberSaveable(stateSaver = navStateSaver) {
+                mutableStateOf(BackNavState(currentTab = AppTabs.DEVICES))
+            }
+            val currentTab = navState.currentTab
+            var activeExitToast by remember { mutableStateOf<Toast?>(null) }
             var pendingExportDay by remember { mutableStateOf<String?>(null) }
+
+            DisposableEffect(Unit) {
+                onDispose {
+                    activeExitToast?.cancel()
+                    activeExitToast = null
+                }
+            }
+
+            fun cancelExitToast() {
+                activeExitToast?.cancel()
+                activeExitToast = null
+            }
 
             val state by bleManager.state.collectAsState()
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.6.0" }
-                    .getOrDefault("1.6.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.7.0" }
+                    .getOrDefault("1.7.0")
             }
             var updateState by remember { mutableStateOf(UpdateUiState()) }
+
+            fun navigateToTab(target: Int, recordHistory: Boolean = true, clearHistory: Boolean = false) {
+                cancelExitToast()
+                navState = BackNavigation.navigateToTab(
+                    state = navState,
+                    targetTab = target,
+                    recordHistory = recordHistory,
+                    clearHistory = clearHistory
+                )
+            }
+
+            BackHandler(enabled = true) {
+                val action = BackNavigation.onBackPressed(
+                    state = navState,
+                    updateScreenVisible = updateState.visible,
+                    updateDownloading = updateState.isDownloading,
+                    isConnected = state.connectionState == ConnectionState.READY,
+                    nowMs = SystemClock.elapsedRealtime()
+                )
+                when (action) {
+                    is BackAction.CloseUpdateScreen -> {
+                        updateState = updateState.copy(visible = false)
+                        navState = action.newState
+                    }
+                    BackAction.BlockDuringDownload -> {
+                        activeExitToast?.cancel()
+                        activeExitToast = Toast.makeText(
+                            this@MainActivity,
+                            if (lang == AppLang.ID) "Sedang mengunduh pembaruan..." else "Update download in progress...",
+                            Toast.LENGTH_SHORT
+                        ).also { it.show() }
+                    }
+                    is BackAction.NavigateToTab -> {
+                        cancelExitToast()
+                        navState = action.newState
+                    }
+                    is BackAction.ShowExitPrompt -> {
+                        navState = action.newState
+                        activeExitToast?.cancel()
+                        activeExitToast = Toast.makeText(
+                            this@MainActivity,
+                            if (lang == AppLang.ID) "Tekan kembali sekali lagi untuk keluar" else "Press back again to exit",
+                            Toast.LENGTH_SHORT
+                        ).also { it.show() }
+                    }
+                    BackAction.ExitApp -> {
+                        activeExitToast?.cancel()
+                        activeExitToast = null
+                        finish()
+                    }
+                }
+            }
 
             fun openGitHubRepo() {
                 val url = "https://github.com/${GitHubUpdateChecker.DEFAULT_REPO}"
@@ -165,12 +252,14 @@ class MainActivity : ComponentActivity() {
                         ContextCompat.checkSelfPermission(this@MainActivity, it) == PackageManager.PERMISSION_GRANTED
                     }
                     if (hasPerms && bleManager.tryAutoReconnect()) {
-                        currentTab = 1
+                        navigateToTab(AppTabs.MONITOR, recordHistory = false, clearHistory = true)
                     }
                 }
             }
 
             fun checkForUpdates() {
+                cancelExitToast()
+                navState = navState.copy(lastExitPromptMs = null)
                 updateState = updateState.copy(
                     visible = true,
                     isChecking = true,
@@ -328,7 +417,10 @@ class MainActivity : ComponentActivity() {
                             onRetry = { checkForUpdates() },
                             onDownload = { downloadAndInstallUpdate() },
                             onOpenRepo = { openGitHubRepo() },
-                            onBack = { updateState = updateState.copy(visible = false) },
+                            onBack = {
+                                updateState = updateState.copy(visible = false)
+                                navState = navState.copy(lastExitPromptMs = null)
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .windowInsetsPadding(WindowInsets.navigationBars)
@@ -343,9 +435,12 @@ class MainActivity : ComponentActivity() {
                                     onScanClick = { requestScan() },
                                     onDeviceClick = {
                                         bleManager.connect(it)
-                                        currentTab = 1
+                                        navigateToTab(AppTabs.MONITOR)
                                     },
-                                    onDisconnect = { bleManager.disconnect() }
+                                    onDisconnect = {
+                                        bleManager.disconnect()
+                                        navigateToTab(AppTabs.DEVICES, recordHistory = false, clearHistory = true)
+                                    }
                                 )
 
                                 1 -> MonitorScreen(
@@ -368,7 +463,9 @@ class MainActivity : ComponentActivity() {
                                     onApplyFanCurve = { bleManager.applyFanCurve(it) },
                                     onLoginPin = { bleManager.loginDevice(it) },
                                     onRefreshConfig = { bleManager.pollConfig() },
-                                    onGoScanner = { currentTab = 0 }
+                                    onGoScanner = {
+                                        navigateToTab(AppTabs.DEVICES, recordHistory = false, clearHistory = true)
+                                    }
                                 )
 
                                 2 -> HistoryScreen(
@@ -445,7 +542,7 @@ class MainActivity : ComponentActivity() {
                             currentTab = currentTab,
                             lang = lang,
                             hasHardFault = state.activeFaults.any { !it.isStatusOnly },
-                            onSelect = { currentTab = it },
+                            onSelect = { navigateToTab(it) },
                             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                         )
                     }

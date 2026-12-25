@@ -52,21 +52,44 @@ jobs:
         id: notes
         run: |
           TAG="${GITHUB_REF_NAME}"
-          PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)
-          {
-            echo "### Highlights"
-            if [ -n "$PREV_TAG" ]; then
-              git log "${PREV_TAG}..${TAG}" --no-merges --pretty=format:"- %s"
-              echo ""
-              echo ""
-              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
-            else
-              git log "${TAG}" --no-merges --pretty=format:"- %s"
-              echo ""
-              echo ""
-              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/commits/${TAG}"
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -z "$PREV_TAG" ]; then
+            PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)
+          fi
+          if [ -n "$PREV_TAG" ]; then
+            CHANGELOG_URL="https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
+          else
+            CHANGELOG_URL="https://github.com/${GITHUB_REPOSITORY}/commits/${TAG}"
+          fi
+
+          CURATED_FILE="docs/releases/${TAG}.md"
+          if [ -f "$CURATED_FILE" ]; then
+            cp "$CURATED_FILE" release_notes.md
+            if ! grep -qi "Full Changelog" release_notes.md; then
+              printf '\n\n---\n**Full Changelog**: %s\n' "${CHANGELOG_URL}" >> release_notes.md
             fi
-          } > release_notes.md
+          else
+            if [ -n "$PREV_TAG" ]; then
+              COMMITS=$(git log "${PREV_TAG}..${TAG}" --no-merges --pretty=format:"- %s")
+            else
+              COMMITS=$(git log "${TAG}" --no-merges --pretty=format:"- %s")
+            fi
+            if [ -z "$COMMITS" ]; then
+              COMMITS="- Maintenance and stability improvements."
+            fi
+            {
+              echo "## Bahasa Indonesia"
+              echo "### Ringkasan Perubahan"
+              echo "$COMMITS"
+              echo ""
+              echo "## English"
+              echo "### Highlights"
+              echo "$COMMITS"
+              echo ""
+              echo "---"
+              echo "**Full Changelog**: ${CHANGELOG_URL}"
+            } > release_notes.md
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
