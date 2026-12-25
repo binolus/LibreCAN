@@ -8,6 +8,7 @@
 [![APK Size](https://img.shields.io/badge/APK_Size-1.14_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#installation)
 [![Telemetry](https://img.shields.io/badge/Cloud_Telemetry-None-137333?style=flat-square)](#privacy-and-permissions)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-262626?style=flat-square)](LICENSE)
 
 <p align="center">
   <a href="docs/preview/librecan-v150-portrait.mp4">
@@ -163,3 +164,7 @@ Pushing a tag matching `v*` triggers `.github/workflows/release.yml`, which runs
 ## Disclaimer
 
 LibreCAN is an independent clean-room implementation created for interoperability, privacy, and local hardware monitoring. It is not affiliated with or endorsed by Huawei or CAN-Control. Always verify voltage and current limits before enabling high-power DC output.
+
+## License
+
+Copyright (c) 2026 binolus. Licensed under the [GNU General Public License v3.0](LICENSE). Derivative works and redistributed binaries must remain open source under GPL-3.0.

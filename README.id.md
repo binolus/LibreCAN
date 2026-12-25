@@ -8,6 +8,7 @@
 [![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.14_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#cara-pasang)
 [![Telemetri](https://img.shields.io/badge/Telemetri_Cloud-Nihil-137333?style=flat-square)](#privasi-dan-izin)
+[![Lisensi: GPL v3](https://img.shields.io/badge/Lisensi-GPLv3-262626?style=flat-square)](LICENSE)
 
 <p align="center">
   <a href="docs/preview/librecan-v150-portrait.mp4">
@@ -163,3 +164,7 @@ Push tag dengan format `v*` akan memicu `.github/workflows/release.yml` untuk me
 ## Catatan
 
 LibreCAN adalah implementasi clean-room independen untuk interoperabilitas, privasi, dan pemantauan hardware lokal. Aplikasi ini tidak berafiliasi dengan Huawei maupun CAN-Control. Selalu periksa batas tegangan dan arus baterai sebelum mengaktifkan output daya tinggi.
+
+## Lisensi
+
+Hak cipta (c) 2026 binolus. Dilisensikan di bawah [GNU General Public License v3.0](LICENSE). Karya turunan dan distribusi ulang aplikasi wajib tetap terbuka (open source) di bawah lisensi GPL-3.0.
