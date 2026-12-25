@@ -35,3 +35,6 @@ Daftar rencana pengembangan UI/UX dan fitur.
   - Saat berada di layar detail (misal `Pembaruan & Changelog`), tombol Back kembali ke tab sebelumnya (`Setelan`) tanpa menutup aplikasi.
   - Saat berpindah antar-tab, tombol Back menelusuri riwayat tab sebelumnya (atau kembali ke `Monitor` saat terhubung / `Perangkat` saat belum terhubung).
   - Saat sudah di layar paling awal (mentok), tekan Back pertama menampilkan Toast `"Tekan kembali sekali lagi untuk keluar"` (`"Press back again to exit"`); tekan Back kedua dalam 2 detik baru menutup aplikasi.
+- [ ] **Changelog Bilingual Otomatis Sesuai Bahasa Aplikasi (ID / EN)**:
+  - Format catatan rilis GitHub mendukung bagian Bahasa Indonesia dan Bahasa Inggris (serta tautan `Full Changelog` bersama di bawah).
+  - Layar `Pembaruan & Changelog` di aplikasi otomatis menampilkan versi **ID** saat bahasa aplikasi Indonesia dan versi **EN** saat bahasa Inggris (tetap fallback rapi untuk rilis lama yang hanya satu bahasa).
