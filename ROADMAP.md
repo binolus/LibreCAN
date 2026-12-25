@@ -26,3 +26,12 @@ Daftar rencana pengembangan UI/UX dan fitur.
 - [x] **Perekaman Background (Foreground Service) + Notifikasi Selesai & Fault**: Layanan latar belakang opsional agar perekaman SQLite tetap berjalan saat layar mati, ditambah notifikasi saat charging cut-off/selesai atau muncul fault.
 - [x] **Estimasi Biaya Listrik Lokal (Rp/kWh)**: Pengaturan tarif listrik per kWh di **Setelan** untuk menghitung estimasi biaya per sesi di Monitor dan per hari di Riwayat tanpa internet.
 - [x] **Mode Diagnostik BLE (Salin Frame Mentah)**: Ring buffer 25 frame RX terakhir di memori dengan tombol salin log hex aman (tanpa PIN/data pribadi) untuk membantu debugging modul lain di GitHub Issues.
+
+---
+
+## v1.7.0 — Rencana Berikutnya
+
+- [ ] **Navigasi Tombol Back Pintar + Konfirmasi Keluar (Double-Back Toast)**:
+  - Saat berada di layar detail (misal `Pembaruan & Changelog`), tombol Back kembali ke tab sebelumnya (`Setelan`) tanpa menutup aplikasi.
+  - Saat berpindah antar-tab, tombol Back menelusuri riwayat tab sebelumnya (atau kembali ke `Monitor` saat terhubung / `Perangkat` saat belum terhubung).
+  - Saat sudah di layar paling awal (mentok), tekan Back pertama menampilkan Toast `"Tekan kembali sekali lagi untuk keluar"` (`"Press back again to exit"`); tekan Back kedua dalam 2 detik baru menutup aplikasi.
