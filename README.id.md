@@ -61,6 +61,60 @@ Saat dibuka, aplikasi asli tersebut juga:
 
 ---
 
+## Panduan Pemakaian
+
+> Catatan: Gambar di bawah ini adalah pratinjau antarmuka Mode Terang dengan data contoh (72-90 V, 8-30 A) untuk menggambarkan alur pemakaian LibreCAN v1.5.0.
+
+### 1. Pindai dan Hubungkan ke Charger
+
+Buka tab **Perangkat** lalu tekan **Pindai Perangkat**. Modul dengan nama `CAN_`, `CEV_`, atau `ODM_` akan tampil di daftar atas lengkap dengan alamat MAC dan kekuatan sinyal (dBm). Tekan **Hubungkan** untuk membuka koneksi BLE lokal. Jika modul memakai PIN, LibreCAN akan login otomatis memakai PIN tersimpan per perangkat (default pabrik `0000`).
+
+<p align="center">
+  <img src="docs/screenshots/01-scan-connect.png" alt="Tab Perangkat LibreCAN menampilkan pemindaian BLE dan status terhubung" width="320" />
+</p>
+
+### 2. Pantau Telemetri dan Kunci Keselamatan
+
+Buka tab **Monitor** untuk melihat tegangan, arus, daya, efisiensi konversi, input AC, suhu, SOC, dan energi sesi (Ah/Wh) secara real-time.
+
+Secara bawaan, **Kunci Baca-Saja** aktif saat baru terhubung agar sentuhan tidak sengaja tidak mengubah setelan charger. Matikan kunci ini ketika kamu siap menyalakan/mematikan output atau mengubah parameter. Tombol nyalakan/matikan output DC juga selalu meminta konfirmasi sebelum mengirim perintah.
+
+<p align="center">
+  <img src="docs/screenshots/02-monitor-safety.png" alt="Tab Monitor LibreCAN menampilkan telemetri real-time, Kunci Baca-Saja, tombol output, dan preset" width="320" />
+</p>
+
+### 3. Atur Preset dengan Slider dan Editor Kurva Kipas
+
+Tekan salah satu slot preset (1-4) untuk memilihnya, atau ubah tegangan dan arusnya melalui dialog slider. Geser slider atau gunakan tombol halus `-` / `+` sambil memantau estimasi daya (`V x A`). Tidak ada perintah BLE yang terkirim saat kamu menggeser; perubahan baru dikirim ke charger saat tombol **Apply / Terapkan** ditekan.
+
+Alur konfirmasi yang sama berlaku untuk **Two-Stage**, **Batas Daya**, **Soft Start** (`5-20 detik`), **Tunda Mati** (`0-600 min`), serta **Editor Kurva Kipas**. Di dalam **Editor Kurva Kipas**, pilih profil cepat (*Hening*, *Standar*, atau *Dingin*), ganti sumbu suhu (`UFS`) atau arus (`AFS`), geser titik grafik atau slider (`LFS`, `MFS`, `UFS`, `AFS`, dan batas Mode Hening `MUF`), lalu tekan **Apply / Terapkan**.
+
+<p align="center">
+  <img src="docs/screenshots/03-sliders-fan-curve.png" alt="Dialog slider Preset dan Editor Kurva Kipas interaktif di LibreCAN" width="620" />
+</p>
+
+### 4. Lihat Riwayat Per Hari dan Per Jam (SQLite Lokal)
+
+Selama terhubung, LibreCAN mencatat telemetri langsung ke database SQLite lokal di ponsel (tiap 5 detik saat mengisi aktif, 30 detik saat standby, dan langsung saat status fault berubah).
+
+Buka tab **Riwayat** untuk memilih tanggal, mengganti metrik (`V Out`, `I Out`, `P Out`, `Temp`, `SOC`), lalu tekan batang jam mana saja (`00:00-23:59`) untuk melihat grafik garis serta log per sampelnya. Gunakan **Export CSV** untuk menyimpan log harian atau keseluruhan ke penyimpanan ponsel, atau **Delete** untuk menghapus satu tanggal.
+
+<p align="center">
+  <img src="docs/screenshots/04-history-sqlite.png" alt="Tab Riwayat LibreCAN menampilkan ringkasan harian, rincian per jam, grafik garis, dan log sampel" width="320" />
+</p>
+
+### 5. Setelan dan Pembaruan GitHub Manual
+
+Buka tab **Setelan** untuk mengganti tema Terang/Gelap, memilih bahasa (`ID` / `EN`), mengatur apakah **Kunci Baca-Saja saat konek** aktif otomatis, serta menentukan retensi log SQLite lokal (`30 Hari`, `90 Hari`, atau `Semua`).
+
+Untuk memeriksa versi terbaru, tekan **Cek Pembaruan & Changelog**. LibreCAN tetap offline sepenuhnya sampai kamu menekan tombol tersebut untuk memeriksa rilis dan memasang APK bertanda tangan dari GitHub Releases.
+
+<p align="center">
+  <img src="docs/screenshots/05-settings-updates.png" alt="Tab Setelan LibreCAN dan layar Pembaruan serta Changelog" width="620" />
+</p>
+
+---
+
 ## Privasi dan Izin
 
 | Izin | Kegunaan |

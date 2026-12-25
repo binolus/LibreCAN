@@ -61,6 +61,60 @@ On launch, the stock app also:
 
 ---
 
+## Usage Guide
+
+> Note: The images below are Light Mode UI previews rendered with sample telemetry data (72-90 V, 8-30 A) to illustrate each screen in v1.5.0.
+
+### 1. Scan and Connect to Your Charger
+
+Open the **Devices** tab and tap **Scan Devices**. Modules advertising `CAN_`, `CEV_`, or `ODM_` appear at the top of the list with their MAC address and RSSI signal. Tap **Connect** to open a local BLE GATT session. If your module uses a PIN, LibreCAN unlocks it automatically using your saved per-device PIN (factory default `0000`).
+
+<p align="center">
+  <img src="docs/screenshots/01-scan-connect.png" alt="LibreCAN Devices tab showing BLE scan and active connection" width="320" />
+</p>
+
+### 2. Monitor Telemetry and Safety Lock
+
+Switch to the **Monitor** tab to read live output voltage, current, power, conversion efficiency, AC input, temperatures, SOC, and session energy (Ah/Wh).
+
+By default, **Read-Only Safety Lock** is turned on when you connect so accidental taps cannot change charger parameters. Turn the lock off when you are ready to toggle output power or modify settings. Turning DC output ON or OFF always asks for confirmation first.
+
+<p align="center">
+  <img src="docs/screenshots/02-monitor-safety.png" alt="LibreCAN Monitor tab showing live telemetry, Read-Only Safety Lock, output control, and presets" width="320" />
+</p>
+
+### 3. Edit Presets with Sliders and Tune the Fan Curve
+
+Tap a preset slot (1-4) to select it, or edit its voltage and current inside the slider dialog. Use the slider or the `-` / `+` fine-step buttons while watching the live estimated power (`V x A`). No BLE write is sent while dragging; the charger only updates after you tap **Apply**.
+
+The same apply-on-confirm workflow is used for **Two-Stage**, **Power Limit**, **Soft Start** (`5-20 s`), **Delay Shutdown** (`0-600 min`), and the **Fan Curve Editor**. Inside **Fan Curve Editor**, pick a starter profile (*Quiet*, *Balanced*, or *Cool*), switch between the temperature (`UFS`) and current (`AFS`) axes, drag the curve handles or sliders (`LFS`, `MFS`, `UFS`, `AFS`, and Silent ceiling `MUF`), then tap **Apply**.
+
+<p align="center">
+  <img src="docs/screenshots/03-sliders-fan-curve.png" alt="LibreCAN Preset slider dialog and interactive Fan Curve Editor" width="620" />
+</p>
+
+### 4. Browse Daily and Hourly History (Local SQLite)
+
+While connected, LibreCAN records telemetry locally into an on-device SQLite database (every 5 s during active charging, every 30 s in standby, and immediately on fault changes).
+
+Open the **History** tab to pick a recorded date, switch between `V Out`, `I Out`, `P Out`, `Temp`, and `SOC`, and tap any hourly bar (`00:00-23:59`) to inspect its line chart and timestamped samples. Use **Export CSV** to save a single day or all recorded logs through Android's file picker, or **Delete** to clear a specific date.
+
+<p align="center">
+  <img src="docs/screenshots/04-history-sqlite.png" alt="LibreCAN History tab showing daily summary, hourly breakdown, line chart, and sample log" width="320" />
+</p>
+
+### 5. Settings and Manual GitHub Updates
+
+Open the **Settings** tab to switch between Light and Dark themes, change the app language (`ID` / `EN`), choose whether **Read-Only Lock on connect** is enabled by default, and configure SQLite log retention (`30 Days`, `90 Days`, or `Keep All`).
+
+To check for a newer release, tap **Check Updates & Changelog**. LibreCAN stays completely offline until you press that button, then fetches release notes and signed APKs from GitHub Releases.
+
+<p align="center">
+  <img src="docs/screenshots/05-settings-updates.png" alt="LibreCAN Settings tab and Updates and Changelog screen" width="620" />
+</p>
+
+---
+
 ## Privacy and Permissions
 
 | Permission | Purpose |
