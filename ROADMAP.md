@@ -18,3 +18,5 @@ Daftar rencana pengembangan UI/UX dan fitur.
 ## v1.6.0 — Rencana Berikutnya
 
 - [ ] **Link ke Repositori GitHub**: Tambahkan tombol/tautan klik langsung menuju `https://github.com/binolus/LibreCAN` di tab **Setelan** (membuka browser via `Intent.ACTION_VIEW`), serta tautan klik langsung untuk URL **Full Changelog** di layar `Pembaruan & Changelog`.
+- [ ] **Skala Sumbu Arus Kurva Kipas Dinamis**: Sesuaikan batas atas sumbu X mode Arus (`AFS`) pada `FanCurveEditor` mengikuti `cfg.limits.maxCurrent` dari charger yang terhubung (tidak statis `0-30 A`).
+- [ ] **Sinkronisasi Nilai Awal Batas Daya dari Charger**: Perbarui tampilan `state.powerLimitW` di layar Monitor secara otomatis mengikuti nilai batas daya aktual dari frame `FF`/`FC` charger saat pertama terhubung.
