@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,7 +36,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,9 +54,15 @@ import id.local.librecan.ble.AppUiState
 import id.local.librecan.ble.ConnectionState
 import id.local.librecan.ble.ScannedDevice
 import id.local.librecan.data.ChartMetric
+import id.local.librecan.data.HistorySample
+import id.local.librecan.data.HourlySummary
 import id.local.librecan.protocol.AppLang
 import id.local.librecan.ui.theme.LocalLibreCanColors
+import id.local.librecan.update.GitHubUpdateChecker
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun ScannerScreen(
@@ -264,7 +274,7 @@ fun ScannerScreen(
         }
 
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -305,13 +315,7 @@ fun MonitorScreen(
     onSetTwoStage: (Boolean, Float, Float) -> Unit,
     onSetSoftStart: (Int) -> Unit,
     onSetDelayShutdown: (Int) -> Unit,
-    onSetSilent: (Boolean) -> Unit,
-    onSetSilentMaxFan: (Int) -> Unit,
-    onSetSilentMaxCurrent: (Int) -> Unit,
-    onSetFanInitial: (Int) -> Unit,
-    onSetFanMax: (Int) -> Unit,
-    onSetFanTempAccel: (Int) -> Unit,
-    onSetFanCurrentAccel: (Float) -> Unit,
+    onApplyFanCurve: (FanCurveDraft) -> Unit,
     onLoginPin: (String) -> Unit,
     onRefreshConfig: () -> Unit,
     onGoScanner: () -> Unit,
@@ -329,8 +333,8 @@ fun MonitorScreen(
     var showTwoStageDialog by remember { mutableStateOf(false) }
     var showSoftStartDialog by remember { mutableStateOf(false) }
     var showDelayDialog by remember { mutableStateOf(false) }
+    var showFanCurveDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
-    var fanDialog by remember { mutableStateOf<FanDialogType?>(null) }
 
     if (!isConnected) {
         Column(
@@ -439,7 +443,7 @@ fun MonitorScreen(
             }
         }
 
-        // PIN lock reminder when charger has not confirmed login yet
+        // PIN unlock notice
         if (!cfg.loggedIn) {
             item {
                 Row(
@@ -480,7 +484,7 @@ fun MonitorScreen(
             }
         }
 
-        // Active fault banner (text + color, never color-only)
+        // Active fault banner
         if (state.activeFaults.isNotEmpty()) {
             item {
                 val hasHardFault = state.activeFaults.any { !it.isStatusOnly }
@@ -513,7 +517,7 @@ fun MonitorScreen(
             }
         }
 
-        // Focal readout block (DJI crisp showroom numeral scale)
+        // Focal telemetry readout
         item {
             Column(
                 modifier = Modifier
@@ -592,7 +596,7 @@ fun MonitorScreen(
             }
         }
 
-        // Safety Read-Only Lock
+        // Read-Only Safety Lock
         item {
             Row(
                 modifier = Modifier
@@ -630,7 +634,7 @@ fun MonitorScreen(
             }
         }
 
-        // Primary output control button
+        // Output ON/OFF
         item {
             val targetOn = !t.outputOn
             Button(
@@ -655,7 +659,7 @@ fun MonitorScreen(
             }
         }
 
-        // 4 preset slots (2x2 clean grid)
+        // 4 preset slots (tap opens Slider dialog, apply on OK)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -705,7 +709,7 @@ fun MonitorScreen(
             }
         }
 
-        // Charging protections & modes (Power limit, Two-Stage, Soft Start, Delay Shutdown)
+        // Charging modes
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -732,7 +736,7 @@ fun MonitorScreen(
                 )
                 HorizontalDivider(color = c.divider)
                 ActionRow(
-                    title = if (isId) "Soft Start" else "Soft Start",
+                    title = "Soft Start",
                     value = if (cfg.softStartSec > 0) "${cfg.softStartSec} s" else (if (isId) "Mati" else "Off"),
                     enabled = !state.readOnlyLock,
                     onClick = { showSoftStartDialog = true }
@@ -754,68 +758,65 @@ fun MonitorScreen(
             }
         }
 
-        // Fan curve & silent mode
+        // Interactive Fan Curve card (replaces 6 manual number dialogs)
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = if (isId) "Kurva Kipas & Mode Hening" else "Fan Curve & Silent Mode",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.ink,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-                ActionRow(
-                    title = if (isId) "Mode Hening" else "Silent Mode",
-                    value = if (cfg.silentEnabled) (if (isId) "Aktif" else "On") else (if (isId) "Mati" else "Off"),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.surfaceSoft)
+                    .border(1.dp, c.divider, RoundedCornerShape(8.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Kurva Kipas & Mode Hening" else "Fan Curve & Silent Mode",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = "LFS ${cfg.fanInitialSpeed}  |  MFS ${cfg.fanMaxSpeed}  |  UFS ${cfg.fanTempAccel}  |  AFS ${"%.1f".format(Locale.US, cfg.fanCurrentAccel)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                        if (cfg.silentEnabled) {
+                            Text(
+                                text = if (isId) {
+                                    "Mode Hening aktif (MUF ${cfg.silentMaxFan}, MUA ${cfg.silentMaxCurrent} A)"
+                                } else {
+                                    "Silent Mode active (MUF ${cfg.silentMaxFan}, MUA ${cfg.silentMaxCurrent} A)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.accent
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showFanCurveDialog = true },
                     enabled = !state.readOnlyLock,
-                    onClick = { onSetSilent(!cfg.silentEnabled) }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isId) "Maks Kipas Mode Hening" else "Silent Max Fan",
-                    value = "${cfg.silentMaxFan} (50..200)",
-                    enabled = !state.readOnlyLock,
-                    onClick = { fanDialog = FanDialogType.SILENT_MAX_FAN }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isId) "Maks Arus Mode Hening" else "Silent Max Current",
-                    value = "${cfg.silentMaxCurrent} A",
-                    enabled = !state.readOnlyLock,
-                    onClick = { fanDialog = FanDialogType.SILENT_MAX_CURRENT }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isId) "Kipas Awal (LFS)" else "Initial Fan (LFS)",
-                    value = "${cfg.fanInitialSpeed} (20..200)",
-                    enabled = !state.readOnlyLock,
-                    onClick = { fanDialog = FanDialogType.INITIAL_SPEED }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isId) "Kipas Maksimum (MFS)" else "Max Fan (MFS)",
-                    value = "${cfg.fanMaxSpeed} (200..255)",
-                    enabled = !state.readOnlyLock,
-                    onClick = { fanDialog = FanDialogType.MAX_SPEED }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isId) "Akselerasi Suhu (UFS)" else "Temp Accel (UFS)",
-                    value = "${cfg.fanTempAccel} (2..20)",
-                    enabled = !state.readOnlyLock,
-                    onClick = { fanDialog = FanDialogType.TEMP_ACCEL }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isId) "Akselerasi Arus (AFS)" else "Current Accel (AFS)",
-                    value = "%.1f (0.1..3.0)".format(Locale.US, cfg.fanCurrentAccel),
-                    enabled = !state.readOnlyLock,
-                    onClick = { fanDialog = FanDialogType.CURRENT_ACCEL }
-                )
+                    shape = RoundedCornerShape(100.dp),
+                    border = BorderStroke(1.dp, if (!state.readOnlyLock) c.accent else c.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = if (isId) "Atur Kurva Kipas" else "Edit Fan Curve",
+                        color = if (!state.readOnlyLock) c.accent else c.inkTertiary
+                    )
+                }
             }
         }
     }
 
-    // --- Dialogs ---
+    // --- Dialogs (all sliders apply strictly on OK / Terapkan, all ranges use '-') ---
 
     confirmOutputTarget?.let { target ->
         AlertDialog(
@@ -847,36 +848,72 @@ fun MonitorScreen(
     editSlot?.let { slotIdx ->
         val slot = cfg.presets.firstOrNull { it.index == slotIdx }
         val limits = cfg.limits
-        var vText by remember(slotIdx) { mutableStateOf("%.1f".format(Locale.US, slot?.voltage ?: limits.minVoltage)) }
-        var aText by remember(slotIdx) { mutableStateOf("%.1f".format(Locale.US, slot?.current ?: limits.minCurrent)) }
+        var vVal by remember(slotIdx) {
+            mutableFloatStateOf((slot?.voltage ?: limits.minVoltage).coerceIn(limits.minVoltage, limits.maxVoltage))
+        }
+        var aVal by remember(slotIdx) {
+            mutableFloatStateOf((slot?.current ?: limits.minCurrent).coerceIn(limits.minCurrent, limits.maxCurrent))
+        }
+        val estWatts = vVal * aVal
+        val overLimit = estWatts > state.powerLimitW
+
         AlertDialog(
             onDismissRequest = { editSlot = null },
             title = { Text("Preset $slotIdx") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = vText,
-                        onValueChange = { vText = it },
-                        label = { Text("${if (isId) "Tegangan" else "Voltage"} (${limits.minVoltage}..${limits.maxVoltage} V)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    StepSlider(
+                        label = if (isId) "Tegangan" else "Voltage",
+                        valueText = "%.1f V".format(Locale.US, vVal),
+                        rangeText = "${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)} V",
+                        value = vVal,
+                        min = limits.minVoltage,
+                        max = limits.maxVoltage,
+                        step = 0.1f,
+                        onValueChange = { vVal = (it * 10f).roundToInt() / 10f }
                     )
-                    OutlinedTextField(
-                        value = aText,
-                        onValueChange = { aText = it },
-                        label = { Text("${if (isId) "Arus" else "Current"} (${limits.minCurrent}..${limits.maxCurrent} A)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
+                    StepSlider(
+                        label = if (isId) "Arus" else "Current",
+                        valueText = "%.1f A".format(Locale.US, aVal),
+                        rangeText = "${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)} A",
+                        value = aVal,
+                        min = limits.minCurrent,
+                        max = limits.maxCurrent,
+                        step = 0.5f,
+                        onValueChange = { aVal = (it * 10f).roundToInt() / 10f }
                     )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (overLimit) c.errorBg else c.panel)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "${if (isId) "Estimasi daya" else "Estimated power"}: ${estWatts.roundToInt()} W",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (overLimit) c.error else c.ink
+                        )
+                        if (overLimit) {
+                            Text(
+                                text = if (isId) {
+                                    "Melebihi batas daya aktif (${state.powerLimitW.toInt()} W)."
+                                } else {
+                                    "Exceeds active power limit (${state.powerLimitW.toInt()} W)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.error
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val v = vText.toFloatOrNull() ?: slot?.voltage ?: limits.minVoltage
-                    val a = aText.toFloatOrNull() ?: slot?.current ?: limits.minCurrent
-                    onSetPreset(slotIdx, v, a)
+                    onSetPreset(slotIdx, vVal, aVal)
                     editSlot = null
-                }) { Text(if (isId) "Terapkan" else "Apply") }
+                }) { Text(if (isId) "OK / Terapkan" else "Apply") }
             },
             dismissButton = {
                 TextButton(onClick = { editSlot = null }) { Text(if (isId) "Batal" else "Cancel") }
@@ -885,22 +922,26 @@ fun MonitorScreen(
     }
 
     if (showPowerDialog) {
-        var text by remember { mutableStateOf(state.powerLimitW.toInt().toString()) }
+        val maxW = cfg.limits.maxPowerW.coerceAtLeast(300f)
+        var watts by remember { mutableFloatStateOf(state.powerLimitW.coerceIn(300f, maxW)) }
         AlertDialog(
             onDismissRequest = { showPowerDialog = false },
-            title = { Text(if (isId) "Batas Daya (W)" else "Power Limit (W)") },
+            title = { Text(if (isId) "Batas Daya" else "Power Limit") },
             text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("300..${cfg.limits.maxPowerW.toInt()} W") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
+                StepSlider(
+                    label = if (isId) "Maksimum Daya" else "Max Power",
+                    valueText = "${watts.roundToInt()} W",
+                    rangeText = "300-${maxW.roundToInt()} W",
+                    value = watts,
+                    min = 300f,
+                    max = maxW,
+                    step = 50f,
+                    onValueChange = { watts = it }
                 )
             },
             confirmButton = {
                 Button(onClick = {
-                    text.toFloatOrNull()?.let { onSetPowerLimit(it) }
+                    onSetPowerLimit(watts)
                     showPowerDialog = false
                 }) { Text(if (isId) "Simpan" else "Save") }
             },
@@ -914,22 +955,28 @@ fun MonitorScreen(
         val limits = cfg.limits
         val active = cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f
         var enabled by remember { mutableStateOf(active) }
-        var vText by remember {
-            mutableStateOf("%.1f".format(Locale.US, if (cfg.twoStageVoltage > 0f) cfg.twoStageVoltage else (limits.maxVoltage - 3f)))
+        var vVal by remember {
+            mutableFloatStateOf(
+                (if (cfg.twoStageVoltage > 0f) cfg.twoStageVoltage else (limits.maxVoltage - 3f))
+                    .coerceIn(limits.minVoltage, limits.maxVoltage)
+            )
         }
-        var aText by remember {
-            mutableStateOf("%.1f".format(Locale.US, if (cfg.twoStageCurrent > 0f) cfg.twoStageCurrent else 10f))
+        var aVal by remember {
+            mutableFloatStateOf(
+                (if (cfg.twoStageCurrent > 0f) cfg.twoStageCurrent else 10f)
+                    .coerceIn(limits.minCurrent, limits.maxCurrent)
+            )
         }
         AlertDialog(
             onDismissRequest = { showTwoStageDialog = false },
-            title = { Text(if (isId) "Two-Stage Charging" else "Two-Stage Charging") },
+            title = { Text("Two-Stage Charging") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = if (isId) {
-                            "Tahap 1 memakai preset aktif. Setelah tahap 1 selesai, charger otomatis turun ke tegangan & arus tahap 2 (float/top-off)."
+                            "Tahap 1 memakai preset aktif. Setelah selesai, charger turun otomatis ke tegangan & arus tahap 2."
                         } else {
-                            "Stage 1 uses the active preset. Once finished, the charger automatically switches to stage 2 voltage and current (float/top-off)."
+                            "Stage 1 uses the active preset. Once finished, the charger switches to stage 2 voltage and current."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkSecondary
@@ -942,29 +989,33 @@ fun MonitorScreen(
                         Text(if (isId) "Aktifkan Two-Stage" else "Enable Two-Stage", style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = enabled, onCheckedChange = { enabled = it })
                     }
-                    OutlinedTextField(
-                        value = vText,
-                        onValueChange = { vText = it },
+                    StepSlider(
+                        label = if (isId) "Tegangan Tahap 2" else "Stage 2 Voltage",
+                        valueText = "%.1f V".format(Locale.US, vVal),
+                        rangeText = "${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)} V",
+                        value = vVal,
+                        min = limits.minVoltage,
+                        max = limits.maxVoltage,
+                        step = 0.1f,
                         enabled = enabled,
-                        label = { Text("${if (isId) "Tegangan Tahap 2" else "Stage 2 Voltage"} (${limits.minVoltage}..${limits.maxVoltage} V)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
+                        onValueChange = { vVal = (it * 10f).roundToInt() / 10f }
                     )
-                    OutlinedTextField(
-                        value = aText,
-                        onValueChange = { aText = it },
+                    StepSlider(
+                        label = if (isId) "Arus Tahap 2" else "Stage 2 Current",
+                        valueText = "%.1f A".format(Locale.US, aVal),
+                        rangeText = "${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)} A",
+                        value = aVal,
+                        min = limits.minCurrent,
+                        max = limits.maxCurrent,
+                        step = 0.5f,
                         enabled = enabled,
-                        label = { Text("${if (isId) "Arus Tahap 2" else "Stage 2 Current"} (${limits.minCurrent}..${limits.maxCurrent} A)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
+                        onValueChange = { aVal = (it * 10f).roundToInt() / 10f }
                     )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val v = vText.toFloatOrNull() ?: limits.minVoltage
-                    val a = aText.toFloatOrNull() ?: limits.minCurrent
-                    onSetTwoStage(enabled, v, a)
+                    onSetTwoStage(enabled, vVal, aVal)
                     showTwoStageDialog = false
                 }) { Text(if (isId) "Simpan" else "Save") }
             },
@@ -976,15 +1027,15 @@ fun MonitorScreen(
 
     if (showSoftStartDialog) {
         var enabled by remember { mutableStateOf(cfg.softStartSec > 0) }
-        var secText by remember { mutableStateOf((if (cfg.softStartSec > 0) cfg.softStartSec else 5).toString()) }
+        var secVal by remember { mutableFloatStateOf((if (cfg.softStartSec > 0) cfg.softStartSec else 5).toFloat().coerceIn(5f, 20f)) }
         AlertDialog(
             onDismissRequest = { showSoftStartDialog = false },
             title = { Text("Soft Start") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = if (isId) {
-                            "Menaikkan tegangan/arus secara bertahap saat output menyala untuk mengurangi lonjakan inrush."
+                            "Menaikkan output secara bertahap saat menyala untuk mengurangi lonjakan inrush."
                         } else {
                             "Ramps output gradually at turn-on to reduce inrush stress."
                         },
@@ -999,20 +1050,22 @@ fun MonitorScreen(
                         Text(if (isId) "Aktifkan Soft Start" else "Enable Soft Start", style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = enabled, onCheckedChange = { enabled = it })
                     }
-                    OutlinedTextField(
-                        value = secText,
-                        onValueChange = { secText = it },
+                    StepSlider(
+                        label = if (isId) "Durasi" else "Duration",
+                        valueText = "${secVal.roundToInt()} s",
+                        rangeText = if (isId) "5-20 detik" else "5-20 sec",
+                        value = secVal,
+                        min = 5f,
+                        max = 20f,
+                        step = 1f,
                         enabled = enabled,
-                        label = { Text(if (isId) "Durasi (5..20 detik)" else "Duration (5..20 sec)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
+                        onValueChange = { secVal = it }
                     )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val s = if (enabled) (secText.toIntOrNull() ?: 5) else 0
-                    onSetSoftStart(s)
+                    onSetSoftStart(if (enabled) secVal.roundToInt() else 0)
                     showSoftStartDialog = false
                 }) { Text(if (isId) "Simpan" else "Save") }
             },
@@ -1023,27 +1076,42 @@ fun MonitorScreen(
     }
 
     if (showDelayDialog) {
-        var text by remember { mutableStateOf(cfg.delayShutdownMin.toString()) }
+        var minVal by remember { mutableFloatStateOf(cfg.delayShutdownMin.toFloat().coerceIn(0f, 600f)) }
         AlertDialog(
             onDismissRequest = { showDelayDialog = false },
-            title = { Text(if (isId) "Tunda Mati (menit)" else "Delay Shutdown (min)") },
+            title = { Text(if (isId) "Tunda Mati" else "Delay Shutdown") },
             text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("0..600 min") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
+                StepSlider(
+                    label = if (isId) "Waktu Tunda" else "Delay Time",
+                    valueText = if (minVal.roundToInt() == 0) (if (isId) "Nonaktif" else "Off") else "${minVal.roundToInt()} min",
+                    rangeText = "0-600 min",
+                    value = minVal,
+                    min = 0f,
+                    max = 600f,
+                    step = 5f,
+                    onValueChange = { minVal = it }
                 )
             },
             confirmButton = {
                 Button(onClick = {
-                    text.toIntOrNull()?.let { onSetDelayShutdown(it) }
+                    onSetDelayShutdown(minVal.roundToInt())
                     showDelayDialog = false
                 }) { Text(if (isId) "Simpan" else "Save") }
             },
             dismissButton = {
                 TextButton(onClick = { showDelayDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
+
+    if (showFanCurveDialog) {
+        FanCurveDialog(
+            config = cfg,
+            lang = lang,
+            onDismiss = { showFanCurveDialog = false },
+            onApply = { draft ->
+                onApplyFanCurve(draft)
+                showFanCurveDialog = false
             }
         )
     }
@@ -1072,96 +1140,412 @@ fun MonitorScreen(
             }
         )
     }
+}
 
-    fanDialog?.let { kind ->
-        val (title, hint, initial, isDecimal) = when (kind) {
-            FanDialogType.INITIAL_SPEED -> FanDialogSpec(
-                if (isId) "Kipas Awal (LFS)" else "Initial Fan Speed (LFS)",
-                "20..200", cfg.fanInitialSpeed.toString(), false
-            )
-            FanDialogType.MAX_SPEED -> FanDialogSpec(
-                if (isId) "Kipas Maksimum (MFS)" else "Max Fan Speed (MFS)",
-                "200..255", cfg.fanMaxSpeed.toString(), false
-            )
-            FanDialogType.TEMP_ACCEL -> FanDialogSpec(
-                if (isId) "Akselerasi Suhu (UFS)" else "Temp Acceleration (UFS)",
-                "2..20", cfg.fanTempAccel.toString(), false
-            )
-            FanDialogType.CURRENT_ACCEL -> FanDialogSpec(
-                if (isId) "Akselerasi Arus (AFS)" else "Current Acceleration (AFS)",
-                "0.1..3.0", "%.1f".format(Locale.US, cfg.fanCurrentAccel.coerceAtLeast(0.1f)), true
-            )
-            FanDialogType.SILENT_MAX_FAN -> FanDialogSpec(
-                if (isId) "Maks Kipas Mode Hening" else "Silent Max Fan",
-                "50..200", cfg.silentMaxFan.toString(), false
-            )
-            FanDialogType.SILENT_MAX_CURRENT -> FanDialogSpec(
-                if (isId) "Maks Arus Mode Hening" else "Silent Max Current",
-                "5..255 A", cfg.silentMaxCurrent.toString(), false
-            )
+@Composable
+fun HistoryScreen(
+    state: AppUiState,
+    lang: AppLang,
+    onLoadHourly: (String) -> List<HourlySummary>,
+    onLoadHourSamples: (String, Int) -> List<HistorySample>,
+    onExportDayCsv: (String) -> Unit,
+    onExportAllCsv: () -> Unit,
+    onDeleteDay: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalLibreCanColors.current
+    val isId = lang == AppLang.ID
+    val days = state.dailySummaries
+
+    var selectedMetric by remember { mutableStateOf(ChartMetric.OV) }
+    var selectedDay by remember { mutableStateOf<String?>(null) }
+    var selectedHour by remember { mutableStateOf<Int?>(null) }
+    var confirmDeleteDay by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(days) {
+        if (days.isEmpty()) {
+            selectedDay = null
+            selectedHour = null
+        } else if (selectedDay == null || days.none { it.dayKey == selectedDay }) {
+            selectedDay = days.first().dayKey
+            selectedHour = null
         }
-        var valueText by remember(kind) { mutableStateOf(initial) }
+    }
+
+    val hourlyList = remember(selectedDay, days) {
+        selectedDay?.let { onLoadHourly(it) } ?: emptyList()
+    }
+    LaunchedEffect(hourlyList) {
+        if (hourlyList.isEmpty()) {
+            selectedHour = null
+        } else if (selectedHour == null || hourlyList.none { it.hour == selectedHour }) {
+            selectedHour = hourlyList.last().hour
+        }
+    }
+    val hourSamples = remember(selectedDay, selectedHour, days) {
+        val d = selectedDay
+        val h = selectedHour
+        if (d != null && h != null) onLoadHourSamples(d, h) else emptyList()
+    }
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(c.canvas),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isId) "Riwayat Lokal" else "Local History",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = c.ink
+                    )
+                    Text(
+                        text = if (isId) {
+                            "${days.size} hari tersimpan di SQLite lokal."
+                        } else {
+                            "${days.size} days stored in local SQLite."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                }
+                if (days.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = onExportAllCsv,
+                        shape = RoundedCornerShape(100.dp),
+                        border = BorderStroke(1.dp, c.accent),
+                        modifier = Modifier.height(44.dp)
+                    ) {
+                        Text(if (isId) "Ekspor Semua" else "Export All", color = c.accent, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        if (days.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (isId) "Belum ada log tersimpan" else "No logs recorded yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.ink
+                    )
+                    Text(
+                        text = if (isId) {
+                            "Hubungkan charger di tab Perangkat. Sampel otomatis direkam tiap 5 detik saat mengisi dan tersimpan di SQLite lokal."
+                        } else {
+                            "Connect a charger in Devices. Samples are recorded automatically every 5s while charging and stored locally in SQLite."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                }
+            }
+        } else {
+            // Daily picker strip
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isId) "Ringkasan Harian" else "Daily Summary",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.ink
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        days.forEach { day ->
+                            val active = day.dayKey == selectedDay
+                            Column(
+                                modifier = Modifier
+                                    .width(156.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        selectedDay = day.dayKey
+                                        selectedHour = null
+                                    }
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = day.dayKey,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) c.accent else c.ink
+                                )
+                                Text(
+                                    text = "%.2f kWh  |  %.1f Ah".format(Locale.US, day.energyWh / 1000f, day.chargeAh),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.inkSecondary
+                                )
+                                Text(
+                                    text = "${day.durationMin} min  |  Max ${"%.0f".format(Locale.US, day.peakTempC)} °C",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.inkTertiary
+                                )
+                                if (day.faultCount > 0) {
+                                    Text(
+                                        text = if (isId) "${day.faultCount} fault" else "${day.faultCount} faults",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.error,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Day actions row
+            selectedDay?.let { dayKey ->
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { onExportDayCsv(dayKey) },
+                            shape = RoundedCornerShape(100.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            Text(if (isId) "Ekspor CSV ($dayKey)" else "Export CSV ($dayKey)")
+                        }
+                        OutlinedButton(
+                            onClick = { confirmDeleteDay = dayKey },
+                            shape = RoundedCornerShape(100.dp),
+                            border = BorderStroke(1.dp, c.error),
+                            modifier = Modifier.height(46.dp)
+                        ) {
+                            Text(if (isId) "Hapus" else "Delete", color = c.error)
+                        }
+                    }
+                }
+            }
+
+            // Metric filter row
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ChartMetric.entries.forEach { metric ->
+                        val active = metric == selectedMetric
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) c.accentTint else c.surfaceSoft)
+                                .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                .clickable { selectedMetric = metric },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = metric.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) c.accent else c.inkSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Hourly breakdown bar/chips (00:00-23:59)
+            if (hourlyList.isNotEmpty()) {
+                item {
+                    val maxVal = hourlyList.maxOfOrNull { it.metricValue(selectedMetric) }?.coerceAtLeast(1f) ?: 1f
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isId) "Detail Per Jam (00:00-23:59)" else "Hourly Breakdown (00:00-23:59)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            hourlyList.forEach { bucket ->
+                                val active = bucket.hour == selectedHour
+                                val v = bucket.metricValue(selectedMetric)
+                                val barH = (20 + (v / maxVal) * 56).dp
+                                Column(
+                                    modifier = Modifier
+                                        .width(58.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) c.accentTint else c.surfaceSoft)
+                                        .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                        .clickable { selectedHour = bucket.hour }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "%.0f".format(Locale.US, v),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (active) c.accent else c.inkSecondary
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(18.dp)
+                                            .height(barH)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (bucket.faultCount > 0) c.error else c.accent)
+                                    )
+                                    Text(
+                                        text = "%02d:00".format(Locale.US, bucket.hour),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = c.ink
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Hour line chart
+            item {
+                val hLabel = selectedHour?.let { "%02d:00-%02d:59".format(Locale.US, it, it) } ?: ""
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (hLabel.isNotEmpty()) {
+                        Text(
+                            text = if (isId) "Grafik Jam $hLabel (${hourSamples.size} sampel)" else "Hour $hLabel Chart (${hourSamples.size} samples)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    TelemetryLineChart(
+                        samples = hourSamples,
+                        metric = selectedMetric,
+                        lineColor = c.accent,
+                        emptyText = if (isId) {
+                            "Butuh minimal 2 sampel pada jam ini untuk menggambar grafik."
+                        } else {
+                            "Need at least 2 samples in this hour to draw a chart."
+                        }
+                    )
+                }
+            }
+
+            // Detail sample log list for selected hour (newest first, capped cleanly at 60 rows)
+            if (hourSamples.isNotEmpty()) {
+                item {
+                    HorizontalDivider(color = c.divider)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (isId) "Log Sampel Jam Ini" else "Hour Sample Log",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.ink
+                    )
+                }
+                itemsIndexed(
+                    items = hourSamples.asReversed().take(60),
+                    key = { idx, row -> "${row.timestampMs}_$idx" }
+                ) { _, row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = timeFmt.format(Date(row.timestampMs)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkTertiary
+                        )
+                        Text(
+                            text = "%.1fV  %.1fA  %.0fW  %.0f°C".format(
+                                Locale.US,
+                                row.outputVoltage,
+                                row.outputCurrent,
+                                row.outputPower,
+                                row.outputTemp
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (row.faultCode > 0) c.error else c.ink
+                        )
+                    }
+                    HorizontalDivider(color = c.divider)
+                }
+            }
+        }
+    }
+
+    confirmDeleteDay?.let { dayKey ->
         AlertDialog(
-            onDismissRequest = { fanDialog = null },
-            title = { Text(title) },
+            onDismissRequest = { confirmDeleteDay = null },
+            title = { Text(if (isId) "Hapus riwayat $dayKey?" else "Delete history for $dayKey?") },
             text = {
-                OutlinedTextField(
-                    value = valueText,
-                    onValueChange = { valueText = it },
-                    label = { Text(hint) },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (isDecimal) KeyboardType.Decimal else KeyboardType.Number
-                    ),
-                    singleLine = true
+                Text(
+                    if (isId) "Semua sampel lokal pada tanggal ini akan dihapus permanen."
+                    else "All local samples for this date will be permanently deleted."
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    when (kind) {
-                        FanDialogType.INITIAL_SPEED -> valueText.toIntOrNull()?.let(onSetFanInitial)
-                        FanDialogType.MAX_SPEED -> valueText.toIntOrNull()?.let(onSetFanMax)
-                        FanDialogType.TEMP_ACCEL -> valueText.toIntOrNull()?.let(onSetFanTempAccel)
-                        FanDialogType.CURRENT_ACCEL -> valueText.toFloatOrNull()?.let(onSetFanCurrentAccel)
-                        FanDialogType.SILENT_MAX_FAN -> valueText.toIntOrNull()?.let(onSetSilentMaxFan)
-                        FanDialogType.SILENT_MAX_CURRENT -> valueText.toIntOrNull()?.let(onSetSilentMaxCurrent)
-                    }
-                    fanDialog = null
-                }) { Text(if (isId) "Simpan" else "Save") }
+                Button(
+                    onClick = {
+                        onDeleteDay(dayKey)
+                        confirmDeleteDay = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onAccent)
+                ) { Text(if (isId) "Hapus" else "Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { fanDialog = null }) { Text(if (isId) "Batal" else "Cancel") }
+                TextButton(onClick = { confirmDeleteDay = null }) { Text(if (isId) "Batal" else "Cancel") }
             }
         )
     }
 }
 
-private enum class FanDialogType {
-    INITIAL_SPEED, MAX_SPEED, TEMP_ACCEL, CURRENT_ACCEL, SILENT_MAX_FAN, SILENT_MAX_CURRENT
-}
-
-private data class FanDialogSpec(
-    val title: String,
-    val hint: String,
-    val initial: String,
-    val isDecimal: Boolean
-)
-
 @Composable
-fun HistorySettingsScreen(
-    state: AppUiState,
+fun SettingsScreen(
     appVersion: String,
     darkTheme: Boolean,
     lang: AppLang,
+    defaultReadOnly: Boolean,
+    retentionDays: Int,
+    storedDayCount: Int,
     onToggleTheme: (Boolean) -> Unit,
     onToggleLang: (AppLang) -> Unit,
+    onToggleDefaultReadOnly: (Boolean) -> Unit,
+    onChangeRetentionDays: (Int) -> Unit,
     onCheckUpdates: () -> Unit,
-    onExportCsv: () -> Unit,
-    onClearHistory: () -> Unit,
+    onClearAllHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalLibreCanColors.current
     val isId = lang == AppLang.ID
-    var selectedMetric by remember { mutableStateOf(ChartMetric.OV) }
+    var confirmClearAll by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -1173,164 +1557,83 @@ fun HistorySettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (isId) "Riwayat Lokal" else "Local History",
+                    text = if (isId) "Pengaturan" else "Settings",
                     style = MaterialTheme.typography.headlineSmall,
                     color = c.ink
                 )
                 Text(
-                    text = if (isId) {
-                        "${state.history.size} sampel tersimpan di perangkat (maks 360)."
-                    } else {
-                        "${state.history.size} samples stored on device (max 360)."
-                    },
+                    text = if (isId) "Tampilan, bahasa, keselamatan, penyimpanan lokal, dan pembaruan."
+                    else "Display, language, safety, local storage, and updates.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.inkSecondary
                 )
             }
         }
 
+        // Display & Language
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ChartMetric.entries.forEach { metric ->
-                    val active = metric == selectedMetric
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) c.accentTint else c.surfaceSoft)
-                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                            .clickable { selectedMetric = metric },
-                        contentAlignment = Alignment.Center
-                    ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (isId) "Tampilan & Bahasa" else "Display & Language",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.ink
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = metric.label,
+                            text = if (isId) "Mode Gelap" else "Dark Theme",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) "Nyaman untuk garasi redup" else "Comfortable in dim workshops",
                             style = MaterialTheme.typography.bodySmall,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) c.accent else c.inkSecondary,
-                            maxLines = 1
+                            color = c.inkSecondary
                         )
                     }
+                    Switch(
+                        checked = darkTheme,
+                        onCheckedChange = onToggleTheme,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
                 }
-            }
-        }
-
-        item {
-            TelemetryLineChart(
-                samples = state.history,
-                metric = selectedMetric,
-                lineColor = c.accent,
-                emptyText = if (isId) {
-                    "Belum cukup data untuk grafik. Hubungkan charger terlebih dahulu."
-                } else {
-                    "Not enough samples yet. Connect a charger first."
-                }
-            )
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = onExportCsv,
-                    enabled = state.history.isNotEmpty(),
-                    shape = RoundedCornerShape(100.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+                HorizontalDivider(color = c.divider)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(if (isId) "Ekspor CSV" else "Export CSV")
-                }
-                OutlinedButton(
-                    onClick = onClearHistory,
-                    enabled = state.history.isNotEmpty(),
-                    shape = RoundedCornerShape(100.dp),
-                    border = BorderStroke(1.dp, c.cardBorder),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text(if (isId) "Hapus" else "Clear", color = c.ink)
-                }
-            }
-        }
-
-        item { HorizontalDivider(color = c.divider) }
-
-        item {
-            Text(
-                text = if (isId) "Pengaturan" else "Settings",
-                style = MaterialTheme.typography.titleMedium,
-                color = c.ink
-            )
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isId) "Tema Gelap" else "Dark Theme",
+                        text = if (isId) "Bahasa" else "Language",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.ink
                     )
-                    Text(
-                        text = if (isId) "Nyaman untuk garasi redup" else "Comfortable in dim workshops",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
-                }
-                Switch(
-                    checked = darkTheme,
-                    onCheckedChange = onToggleTheme,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = c.onAccent,
-                        checkedTrackColor = c.accent
-                    )
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = if (isId) "Bahasa" else "Language",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.ink
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppLang.entries.forEach { option ->
-                        val active = option == lang
-                        Box(
-                            modifier = Modifier
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) c.accentTint else c.surfaceSoft)
-                                .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                .clickable { onToggleLang(option) }
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (option == AppLang.ID) "ID" else "EN",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) c.accent else c.inkSecondary
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppLang.entries.forEach { option ->
+                            val active = option == lang
+                            Box(
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { onToggleLang(option) }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (option == AppLang.ID) "ID" else "EN",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (active) c.accent else c.inkSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -1339,15 +1642,150 @@ fun HistorySettingsScreen(
 
         item { HorizontalDivider(color = c.divider) }
 
+        // Safety & Local Storage
         item {
-            ActionRow(
-                title = if (isId) "Pembaruan & Changelog" else "Updates & Changelog",
-                value = "v$appVersion",
-                enabled = true,
-                onClick = onCheckUpdates
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isId) "Keselamatan & Penyimpanan" else "Safety & Storage",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.ink
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Kunci Baca-Saja saat konek" else "Read-Only Lock on connect",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) "Mencegah perintah terkirim tidak sengaja" else "Prevents accidental writes on connect",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = defaultReadOnly,
+                        onCheckedChange = onToggleDefaultReadOnly,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
+                }
+                HorizontalDivider(color = c.divider)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isId) "Retensi Log SQLite Lokal" else "Local SQLite Retention",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.ink
+                    )
+                    val options = listOf(30 to (if (isId) "30 Hari" else "30 Days"), 90 to (if (isId) "90 Hari" else "90 Days"), 0 to (if (isId) "Semua" else "Keep All"))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        options.forEach { (daysVal, label) ->
+                            val active = retentionDays == daysVal
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { onChangeRetentionDays(daysVal) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) c.accent else c.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
+        item { HorizontalDivider(color = c.divider) }
+
+        // Dedicated Real-link style App Update Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.surfaceSoft)
+                    .border(1.dp, c.divider, RoundedCornerShape(8.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Pembaruan Aplikasi" else "App Updates",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = "${GitHubUpdateChecker.DEFAULT_REPO}  |  v$appVersion",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                }
+                Text(
+                    text = if (isId) {
+                        "Periksa rilis terbaru, baca timeline changelog, dan pasang APK bertanda tangan langsung dari GitHub."
+                    } else {
+                        "Check for signed releases, inspect the changelog timeline, and install directly from GitHub."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkSecondary
+                )
+                Button(
+                    onClick = onCheckUpdates,
+                    shape = RoundedCornerShape(100.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(if (isId) "Cek Pembaruan & Changelog" else "Check Updates & Changelog")
+                }
+            }
+        }
+
+        // Destructive action grouped near bottom (Checklist Design: mobile-settings)
+        if (storedDayCount > 0) {
+            item {
+                OutlinedButton(
+                    onClick = { confirmClearAll = true },
+                    shape = RoundedCornerShape(100.dp),
+                    border = BorderStroke(1.dp, c.error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = if (isId) "Hapus Semua Riwayat Lokal ($storedDayCount hari)" else "Clear All Local History ($storedDayCount days)",
+                        color = c.error
+                    )
+                }
+            }
+        }
+
+        // About & Privacy
         item {
             Column(
                 modifier = Modifier
@@ -1365,15 +1803,40 @@ fun HistorySettingsScreen(
                 )
                 Text(
                     text = if (isId) {
-                        "Implementasi clean-room lokal. Tanpa WebSocket cloud, tanpa GPS, tanpa analitik. Koneksi jaringan hanya saat kamu membuka Pembaruan GitHub."
+                        "Clean-room BLE lokal. Tanpa WebSocket cloud, tanpa GPS, tanpa analitik. Internet hanya aktif saat kamu menekan Cek Pembaruan."
                     } else {
-                        "Local clean-room implementation. No cloud WebSocket, no GPS, no analytics. Network is only used when you open GitHub Updates."
+                        "Clean-room local BLE controller. No cloud WebSocket, no GPS, no analytics. Network is only used when you tap Check Updates."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = c.inkSecondary
                 )
             }
         }
+    }
+
+    if (confirmClearAll) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            title = { Text(if (isId) "Hapus semua riwayat?" else "Delete all history?") },
+            text = {
+                Text(
+                    if (isId) "Seluruh database riwayat lokal akan dikosongkan permanen."
+                    else "The entire local history database will be permanently cleared."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onClearAllHistory()
+                        confirmClearAll = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onAccent)
+                ) { Text(if (isId) "Hapus Semua" else "Delete All") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAll = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
     }
 }
 

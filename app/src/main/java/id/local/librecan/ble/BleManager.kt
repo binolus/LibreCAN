@@ -16,8 +16,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import id.local.librecan.data.DailySummary
 import id.local.librecan.data.HistorySample
+import id.local.librecan.data.HourlySummary
 import id.local.librecan.data.LocalHistoryCsv
+import id.local.librecan.data.TelemetryDb
 import id.local.librecan.protocol.BleUuids
 import id.local.librecan.protocol.CanProtocol
 import id.local.librecan.protocol.ChargerTelemetry
@@ -26,6 +29,7 @@ import id.local.librecan.protocol.DecodedFrame
 import id.local.librecan.protocol.DeviceInfo
 import id.local.librecan.protocol.FaultEntry
 import id.local.librecan.protocol.PresetSlot
+import id.local.librecan.ui.FanCurveDraft
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +60,7 @@ data class AppUiState(
     val readOnlyLock: Boolean = true,
     val powerLimitW: Float = 2700f,
     val history: List<HistorySample> = emptyList(),
+    val dailySummaries: List<DailySummary> = emptyList(),
     val lastLog: String = ""
 )
 
@@ -63,13 +68,24 @@ class BleManager(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pinPrefs = context.getSharedPreferences("librecan_pins", Context.MODE_PRIVATE)
+    private val appPrefs = context.getSharedPreferences("librecan_prefs", Context.MODE_PRIVATE)
+    private val telemetryDb = TelemetryDb(context)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
     private var autoLoginSent = false
     private var lastInfoWasFe = true
+    private var currentSessionId = System.currentTimeMillis()
+    private var lastDbSaveMs = 0L
+    private var lastSavedFaultCode = 0
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    init {
+        val retentionDays = appPrefs.getInt("retention_days", 30)
+        runCatching { telemetryDb.pruneOlderThanDays(retentionDays) }
+        refreshDailySummaries()
+    }
 
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
@@ -265,6 +281,10 @@ class BleManager(private val context: Context) {
             _state.update { it.copy(connectionError = "Device not available") }
             return
         }
+        val defaultLocked = appPrefs.getBoolean("default_readonly", true)
+        currentSessionId = System.currentTimeMillis()
+        lastDbSaveMs = 0L
+        lastSavedFaultCode = 0
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
@@ -272,7 +292,7 @@ class BleManager(private val context: Context) {
                 connectionError = null,
                 history = emptyList(),
                 activeFaults = emptyList(),
-                readOnlyLock = true
+                readOnlyLock = defaultLocked
             )
         }
         gatt = btDevice.connectGatt(context, false, gattCallback, android.bluetooth.BluetoothDevice.TRANSPORT_LE)
@@ -307,7 +327,78 @@ class BleManager(private val context: Context) {
     }
 
     fun clearHistory() {
-        _state.update { it.copy(history = emptyList()) }
+        runCatching { telemetryDb.deleteAll() }
+        _state.update { it.copy(history = emptyList(), dailySummaries = emptyList()) }
+    }
+
+    fun deleteDayHistory(dayKey: String) {
+        runCatching { telemetryDb.deleteDay(dayKey) }
+        refreshDailySummaries()
+    }
+
+    fun applyRetentionDays(days: Int) {
+        appPrefs.edit().putInt("retention_days", days).apply()
+        runCatching { telemetryDb.pruneOlderThanDays(days) }
+        refreshDailySummaries()
+    }
+
+    fun refreshDailySummaries() {
+        val list = runCatching { telemetryDb.getDailySummaries() }.getOrDefault(emptyList())
+        _state.update { it.copy(dailySummaries = list) }
+    }
+
+    fun getHourlySummaries(dayKey: String): List<HourlySummary> =
+        runCatching { telemetryDb.getHourlySummaries(dayKey) }.getOrDefault(emptyList())
+
+    fun getSamplesForHour(dayKey: String, hour: Int): List<HistorySample> =
+        runCatching { telemetryDb.getSamplesForHour(dayKey, hour) }.getOrDefault(emptyList())
+
+    fun getSamplesForDay(dayKey: String): List<HistorySample> =
+        runCatching { telemetryDb.getSamplesForDay(dayKey) }.getOrDefault(emptyList())
+
+    fun getAllStoredSamples(): List<HistorySample> =
+        runCatching { telemetryDb.getAllSamples() }.getOrDefault(emptyList())
+
+    fun applyFanCurve(draft: FanCurveDraft): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val cur = _state.value.config
+        if (draft.initialSpeed != cur.fanInitialSpeed) {
+            enqueueAll(CanProtocol.Commands.setFanInitialSpeed(draft.initialSpeed))
+        }
+        if (draft.maxSpeed != cur.fanMaxSpeed) {
+            enqueueAll(CanProtocol.Commands.setFanMaxSpeed(draft.maxSpeed))
+        }
+        if (draft.tempAccel != cur.fanTempAccel) {
+            enqueueAll(CanProtocol.Commands.setFanTempAccel(draft.tempAccel))
+        }
+        if (kotlin.math.abs(draft.currentAccel - cur.fanCurrentAccel) >= 0.05f) {
+            enqueueAll(CanProtocol.Commands.setFanCurrentAccel(draft.currentAccel))
+        }
+        if (draft.silentEnabled != cur.silentEnabled) {
+            enqueueAll(CanProtocol.Commands.setSilentMode(draft.silentEnabled))
+        }
+        if (draft.silentEnabled) {
+            if (draft.silentMaxFan != cur.silentMaxFan) {
+                enqueueAll(CanProtocol.Commands.setSilentMaxFan(draft.silentMaxFan))
+            }
+            if (draft.silentMaxCurrent != cur.silentMaxCurrent) {
+                enqueueAll(CanProtocol.Commands.setSilentMaxCurrent(draft.silentMaxCurrent))
+            }
+        }
+        _state.update { st ->
+            st.copy(
+                config = st.config.copy(
+                    fanInitialSpeed = draft.initialSpeed,
+                    fanMaxSpeed = draft.maxSpeed,
+                    fanTempAccel = draft.tempAccel,
+                    fanCurrentAccel = draft.currentAccel,
+                    silentEnabled = draft.silentEnabled,
+                    silentMaxFan = draft.silentMaxFan,
+                    silentMaxCurrent = draft.silentMaxCurrent
+                )
+            )
+        }
+        return true
     }
 
     // --- Outgoing control actions (blocked when Read-Only Lock is active) ---
@@ -516,7 +607,8 @@ class BleManager(private val context: Context) {
                 val t = decoded.telemetry
                 val family = _state.value.deviceInfo.canFamily
                 val faults = CanProtocol.decodeFaults(t.faultBytes, family)
-                appendHistoryIfDue(t)
+                val hardFaultCode = faults.firstOrNull { !it.isStatusOnly }?.code ?: 0
+                appendHistoryIfDue(t, hardFaultCode)
                 _state.update {
                     it.copy(
                         telemetry = t,
@@ -582,13 +674,30 @@ class BleManager(private val context: Context) {
         }
     }
 
-    private fun appendHistoryIfDue(t: ChargerTelemetry) {
+    private fun appendHistoryIfDue(t: ChargerTelemetry, faultCode: Int) {
         val now = t.timestampMs
-        if (now - lastSampleMs < 1000L) return
-        lastSampleMs = now
-        _state.update { st ->
-            val updated = (st.history + LocalHistoryCsv.fromTelemetry(t)).takeLast(360)
-            st.copy(history = updated)
+        val sample = LocalHistoryCsv.fromTelemetry(
+            t = t,
+            deviceId = _state.value.deviceInfo.deviceId,
+            faultCode = faultCode
+        )
+        if (now - lastSampleMs >= 1000L) {
+            lastSampleMs = now
+            _state.update { st ->
+                val updated = (st.history + sample).takeLast(360)
+                st.copy(history = updated)
+            }
+        }
+        // Adaptive SQLite persistence: 5s while actively charging, 30s in standby, immediate on fault change
+        val intervalMs = if (t.outputOn && t.outputPower > 5f) 5_000L else 30_000L
+        val faultChanged = faultCode != lastSavedFaultCode
+        if (faultChanged || now - lastDbSaveMs >= intervalMs) {
+            lastDbSaveMs = now
+            lastSavedFaultCode = faultCode
+            runCatching {
+                telemetryDb.insertSample(sample, currentSessionId, t.inputTemp)
+            }
+            refreshDailySummaries()
         }
     }
 
@@ -599,5 +708,6 @@ class BleManager(private val context: Context) {
     fun release() {
         stopScan()
         cleanupGatt()
+        runCatching { telemetryDb.close() }
     }
 }

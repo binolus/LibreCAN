@@ -211,6 +211,31 @@ class CanProtocolTest {
     }
 
     @Test
+    fun fanCurveEstimate_isMonotonicAndRespectsSilentCeiling() {
+        val draft = id.local.librecan.ui.FanCurveDraft(
+            initialSpeed = 60,
+            maxSpeed = 240,
+            tempAccel = 10,
+            currentAccel = 1.5f,
+            silentEnabled = false,
+            silentMaxFan = 120,
+            silentMaxCurrent = 15
+        )
+        val tempCurve = id.local.librecan.ui.FanCurveMath.estimateCurve(draft, id.local.librecan.ui.FanAxisMode.TEMP)
+        assertEquals(25, tempCurve.size)
+        for (i in 1 until tempCurve.size) {
+            assertTrue(tempCurve[i].second >= tempCurve[i - 1].second)
+            assertTrue(tempCurve[i].second in 60f..240f)
+        }
+
+        val silentCurve = id.local.librecan.ui.FanCurveMath.estimateCurve(
+            draft.copy(silentEnabled = true, silentMaxFan = 120),
+            id.local.librecan.ui.FanAxisMode.CURRENT
+        )
+        assertTrue(silentCurve.all { it.second <= 120f })
+    }
+
+    @Test
     fun csvExport_formatsHeaderAndRows() {
         val csv = LocalHistoryCsv.toCsv(
             listOf(

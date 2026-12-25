@@ -10,10 +10,10 @@ Built to replace bloated mini-app wrappers with a fast, transparent, telemetry-f
 - **72–90 V / 8–30 A live telemetry**: output V/A/W/efficiency, AC input V/A/W, temperatures, SOC, session Ah/Wh, and total kWh.
 - **Fault bitmask decoder**: human-readable Huawei `HW48XX` and ZTE `ZX48XX` warnings (never color-only) plus tab badge indicator.
 - **Safety-first UX**: Read-Only Safety Lock enabled by default on connect, confirmation dialog before output toggle, and bounded preset editing.
-- **Two-Stage Charging & Soft Start**: full `F858`/`F857` two-stage (bulk to float/top-off) controls and `F961` soft start (5–20 s ramp).
-- **Fan Curve & Silent Mode**: configure `LFS` initial speed, `MFS` max speed, `UFS` temp accel, `AFS` current accel, and Silent mode caps.
-- **Local history & CSV export**: in-memory session ring buffer (up to 360 samples) with line chart and Android SAF CSV export.
-- **Real-link style GitHub Auto-Update**: manual, user-triggered release checker with changelog timeline and animated download ring (no background polling, no telemetry).
+- **Two-Stage Charging & Soft Start**: slider controls (`F858`/`F857` two-stage and `F961` soft start 5-20 s) applying only on OK/Save.
+- **Interactive Fan Curve Editor**: visual estimated curve (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0, Silent `MUF` 50-200) with draggable handles, 1-tap presets, and Apply confirmation.
+- **Local SQLite Daily/Hourly History & CSV Export**: persistent `SQLiteOpenHelper` log grouped by local calendar day and hour (`00:00-23:59`), retention controls, and Android SAF CSV export.
+- **Dedicated Settings & Real-link style GitHub Updater**: 4-tab layout (`Devices`, `Monitor`, `History`, `Settings`) with a standalone **App Updates** card opening the changelog timeline and animated download ring.
 - **Light & Dark themes (WCAG AA) + ID/EN language switcher**.
 
 ## Permissions

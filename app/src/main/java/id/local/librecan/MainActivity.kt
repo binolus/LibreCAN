@@ -9,10 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.WindowCompat
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,12 +23,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -48,25 +50,26 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import id.local.librecan.ble.BleManager
 import id.local.librecan.data.LocalHistoryCsv
 import id.local.librecan.protocol.AppLang
-import id.local.librecan.ui.HistorySettingsScreen
+import id.local.librecan.ui.HistoryScreen
 import id.local.librecan.ui.MonitorScreen
 import id.local.librecan.ui.ScannerScreen
+import id.local.librecan.ui.SettingsScreen
 import id.local.librecan.ui.UpdateScreen
 import id.local.librecan.ui.UpdateUiState
 import id.local.librecan.ui.theme.LibreCanTheme
 import id.local.librecan.ui.theme.LocalLibreCanColors
 import id.local.librecan.update.GitHubUpdateChecker
 import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
 
@@ -80,16 +83,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs = remember { getSharedPreferences("librecan_prefs", MODE_PRIVATE) }
             var darkTheme by rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
+            var defaultReadOnly by rememberSaveable { mutableStateOf(prefs.getBoolean("default_readonly", true)) }
+            var retentionDays by rememberSaveable { mutableIntStateOf(prefs.getInt("retention_days", 30)) }
             var lang by rememberSaveable {
                 mutableStateOf(if (prefs.getString("lang", "ID") == "EN") AppLang.EN else AppLang.ID)
             }
             var currentTab by rememberSaveable { mutableIntStateOf(0) }
+            var pendingExportDay by remember { mutableStateOf<String?>(null) }
+
             val state by bleManager.state.collectAsState()
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0" }
-                    .getOrDefault("1.0.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.0" }
+                    .getOrDefault("1.5.0")
             }
             var updateState by remember { mutableStateOf(UpdateUiState()) }
 
@@ -166,7 +173,13 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.CreateDocument("text/csv")
             ) { uri ->
                 if (uri != null) {
-                    val csv = LocalHistoryCsv.toCsv(state.history)
+                    val day = pendingExportDay
+                    val samples = if (day != null) {
+                        bleManager.getSamplesForDay(day)
+                    } else {
+                        bleManager.getAllStoredSamples()
+                    }
+                    val csv = LocalHistoryCsv.toCsv(samples)
                     runCatching {
                         contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(csv.toByteArray(Charsets.UTF_8))
@@ -174,7 +187,7 @@ class MainActivity : ComponentActivity() {
                     }.onSuccess {
                         Toast.makeText(
                             this,
-                            if (lang == AppLang.ID) "CSV tersimpan" else "CSV saved",
+                            if (lang == AppLang.ID) "CSV tersimpan (${samples.size} baris)" else "CSV saved (${samples.size} rows)",
                             Toast.LENGTH_SHORT
                         ).show()
                     }.onFailure {
@@ -209,7 +222,6 @@ class MainActivity : ComponentActivity() {
                         .background(c.canvas)
                         .windowInsetsPadding(WindowInsets.statusBars)
                 ) {
-                    // Compact top bar (DJI hairline header)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -269,23 +281,35 @@ class MainActivity : ComponentActivity() {
                                     onSetTwoStage = { en, v, a -> bleManager.setTwoStage(en, v, a) },
                                     onSetSoftStart = { bleManager.setSoftStart(it) },
                                     onSetDelayShutdown = { bleManager.setDelayShutdown(it) },
-                                    onSetSilent = { bleManager.setSilentMode(it) },
-                                    onSetSilentMaxFan = { bleManager.setSilentMaxFan(it) },
-                                    onSetSilentMaxCurrent = { bleManager.setSilentMaxCurrent(it) },
-                                    onSetFanInitial = { bleManager.setFanInitialSpeed(it) },
-                                    onSetFanMax = { bleManager.setFanMaxSpeed(it) },
-                                    onSetFanTempAccel = { bleManager.setFanTempAccel(it) },
-                                    onSetFanCurrentAccel = { bleManager.setFanCurrentAccel(it) },
+                                    onApplyFanCurve = { bleManager.applyFanCurve(it) },
                                     onLoginPin = { bleManager.loginDevice(it) },
                                     onRefreshConfig = { bleManager.pollConfig() },
                                     onGoScanner = { currentTab = 0 }
                                 )
 
-                                2 -> HistorySettingsScreen(
+                                2 -> HistoryScreen(
                                     state = state,
+                                    lang = lang,
+                                    onLoadHourly = { day -> bleManager.getHourlySummaries(day) },
+                                    onLoadHourSamples = { day, hr -> bleManager.getSamplesForHour(day, hr) },
+                                    onExportDayCsv = { day ->
+                                        pendingExportDay = day
+                                        csvExportLauncher.launch("librecan_$day.csv")
+                                    },
+                                    onExportAllCsv = {
+                                        pendingExportDay = null
+                                        csvExportLauncher.launch("librecan_all_${System.currentTimeMillis()}.csv")
+                                    },
+                                    onDeleteDay = { day -> bleManager.deleteDayHistory(day) }
+                                )
+
+                                else -> SettingsScreen(
                                     appVersion = appVersion,
                                     darkTheme = darkTheme,
                                     lang = lang,
+                                    defaultReadOnly = defaultReadOnly,
+                                    retentionDays = retentionDays,
+                                    storedDayCount = state.dailySummaries.size,
                                     onToggleTheme = { enabled ->
                                         darkTheme = enabled
                                         prefs.edit().putBoolean("dark", enabled).apply()
@@ -294,16 +318,21 @@ class MainActivity : ComponentActivity() {
                                         lang = chosen
                                         prefs.edit().putString("lang", chosen.name).apply()
                                     },
-                                    onCheckUpdates = { checkForUpdates() },
-                                    onExportCsv = {
-                                        csvExportLauncher.launch("librecan_session_${System.currentTimeMillis()}.csv")
+                                    onToggleDefaultReadOnly = { locked ->
+                                        defaultReadOnly = locked
+                                        prefs.edit().putBoolean("default_readonly", locked).apply()
                                     },
-                                    onClearHistory = { bleManager.clearHistory() }
+                                    onChangeRetentionDays = { daysVal ->
+                                        retentionDays = daysVal
+                                        bleManager.applyRetentionDays(daysVal)
+                                    },
+                                    onCheckUpdates = { checkForUpdates() },
+                                    onClearAllHistory = { bleManager.clearHistory() }
                                 )
                             }
                         }
 
-                        // Bottom nav (3 tabs, 60dp height, icons + labels + haptic + fault dot)
+                        // 4-tab bottom navigation (Devices, Monitor, History, Settings)
                         HorizontalDivider(color = c.divider, thickness = 1.dp)
                         BottomTabBar(
                             currentTab = currentTab,
@@ -349,9 +378,9 @@ private fun BottomTabBar(
     val c = LocalLibreCanColors.current
     val haptic = LocalHapticFeedback.current
     val labels = if (lang == AppLang.ID) {
-        listOf("Perangkat", "Monitor", "Riwayat")
+        listOf("Perangkat", "Monitor", "Riwayat", "Setelan")
     } else {
-        listOf("Devices", "Monitor", "History")
+        listOf("Devices", "Monitor", "History", "Settings")
     }
     Row(
         modifier = modifier
@@ -379,7 +408,7 @@ private fun BottomTabBar(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .fillMaxWidth(0.42f)
+                            .fillMaxWidth(0.46f)
                             .height(2.dp)
                             .background(c.accent)
                     )
@@ -395,7 +424,7 @@ private fun BottomTabBar(
                             val h = size.height
                             when (idx) {
                                 0 -> {
-                                    // Minimal radar/BLE signal icon
+                                    // BLE signal icon
                                     drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(w / 2f, h * 0.72f))
                                     val arc1 = Path().apply {
                                         moveTo(w * 0.28f, h * 0.50f)
@@ -409,7 +438,7 @@ private fun BottomTabBar(
                                     drawPath(arc2, tint, style = stroke)
                                 }
                                 1 -> {
-                                    // Minimal meter/gauge icon
+                                    // Meter/gauge icon
                                     drawCircle(tint, radius = w * 0.42f, center = Offset(w / 2f, h / 2f), style = stroke)
                                     drawLine(
                                         tint,
@@ -419,8 +448,8 @@ private fun BottomTabBar(
                                         cap = StrokeCap.Round
                                     )
                                 }
-                                else -> {
-                                    // Minimal trend chart icon
+                                2 -> {
+                                    // Trend chart icon
                                     val line = Path().apply {
                                         moveTo(w * 0.12f, h * 0.75f)
                                         lineTo(w * 0.38f, h * 0.50f)
@@ -429,6 +458,21 @@ private fun BottomTabBar(
                                     }
                                     drawPath(line, tint, style = stroke)
                                     drawLine(tint, Offset(w * 0.12f, h * 0.84f), Offset(w * 0.88f, h * 0.84f), 1.4.dp.toPx(), StrokeCap.Round)
+                                }
+                                else -> {
+                                    // Minimal 6-tooth gear icon
+                                    val cx = w / 2f
+                                    val cy = h / 2f
+                                    drawCircle(tint, radius = w * 0.20f, center = Offset(cx, cy), style = stroke)
+                                    drawCircle(tint, radius = w * 0.36f, center = Offset(cx, cy), style = stroke)
+                                    for (k in 0 until 6) {
+                                        val rad = Math.toRadians(k * 60.0)
+                                        val x1 = cx + (w * 0.36f * cos(rad)).toFloat()
+                                        val y1 = cy + (h * 0.36f * sin(rad)).toFloat()
+                                        val x2 = cx + (w * 0.48f * cos(rad)).toFloat()
+                                        val y2 = cy + (h * 0.48f * sin(rad)).toFloat()
+                                        drawLine(tint, Offset(x1, y1), Offset(x2, y2), 2.dp.toPx(), StrokeCap.Round)
+                                    }
                                 }
                             }
                         }
@@ -446,7 +490,8 @@ private fun BottomTabBar(
                         text = label,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = tint
+                        color = tint,
+                        maxLines = 1
                     )
                 }
             }
