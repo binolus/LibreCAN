@@ -541,4 +541,54 @@ class CanProtocolTest {
             )
         )
     }
+
+    @Test
+    fun energyMath_computesDcAndAcKwhAndSessionWeightedEfficiency() {
+        // Real screenshot telemetry: 2606 Wh DC @ 96.0% eff -> 2.606 kWh DC, ~2.715 kWh AC
+        assertEquals(2.606f, id.local.librecan.data.EnergyMath.dcKwh(2606f), 0.001f)
+        assertEquals(2.7146f, id.local.librecan.data.EnergyMath.acKwh(2606f, 96.0f), 0.002f)
+
+        // Standby / missing efficiency falls back cleanly to 95.0%
+        assertEquals(2.0f / 0.95f, id.local.librecan.data.EnergyMath.acKwh(2000f, 0f), 0.002f)
+        assertEquals(0f, id.local.librecan.data.EnergyMath.acKwh(0f, 96f), 0.001f)
+
+        // Weighted session efficiency in HistoryAggregator: 2487W / (227.4V * 11.39A = 2590.1W) ~= 96.02%
+        val base = 1_766_750_000_000L
+        val samples = listOf(
+            HistorySample(
+                timestampMs = base,
+                outputVoltage = 82.88f,
+                outputCurrent = 30.0f,
+                outputPower = 2487f,
+                outputTemp = 67.1f,
+                inputVoltage = 227.4f,
+                inputCurrent = 11.39f,
+                socPercent = 94f,
+                sessionAh = 10.0f,
+                sessionWh = 800f,
+                deviceId = "DEV1"
+            ),
+            HistorySample(
+                timestampMs = base + 10 * 60_000L,
+                outputVoltage = 82.88f,
+                outputCurrent = 30.0f,
+                outputPower = 2487f,
+                outputTemp = 67.1f,
+                inputVoltage = 227.4f,
+                inputCurrent = 11.39f,
+                socPercent = 94f,
+                sessionAh = 32.47f,
+                sessionWh = 2606f,
+                deviceId = "DEV1"
+            )
+        )
+        val sessions = id.local.librecan.data.HistoryAggregator.buildChargeSessions(samples)
+        assertEquals(1, sessions.size)
+        assertEquals(2606f, sessions[0].energyWh, 0.1f)
+        assertEquals(2714f, sessions[0].acEnergyWh, 3f)
+
+        val days = id.local.librecan.data.HistoryAggregator.buildDailySummaries(samples)
+        assertEquals(1, days.size)
+        assertEquals(sessions[0].acEnergyWh, days[0].acEnergyWh, 0.1f)
+    }
 }

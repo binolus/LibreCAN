@@ -26,6 +26,7 @@ data class DailySummary(
     val peakPowerW: Float,
     val peakTempC: Float,
     val energyWh: Float,
+    val acEnergyWh: Float = EnergyMath.estimateAcWh(energyWh, 0f),
     val chargeAh: Float,
     val durationMin: Int,
     val faultCount: Int
@@ -40,6 +41,7 @@ data class ChargeSessionSummary(
     val peakPowerW: Float,
     val peakTempC: Float,
     val energyWh: Float,
+    val acEnergyWh: Float = EnergyMath.estimateAcWh(energyWh, 0f),
     val chargeAh: Float,
     val durationMin: Int,
     val faultCount: Int,
@@ -121,6 +123,37 @@ object LocalHistoryCsv {
         faultCode = faultCode,
         deviceId = deviceId
     )
+}
+
+object EnergyMath {
+    const val DEFAULT_EFFICIENCY_PERCENT = 95.0f
+
+    fun dcKwh(dcWh: Float): Float = (dcWh.coerceAtLeast(0f)) / 1000f
+
+    fun estimateAcWh(dcWh: Float, efficiencyPercent: Float): Float {
+        if (dcWh <= 0f) return 0f
+        val eff = if (efficiencyPercent in 60f..99.5f) efficiencyPercent else DEFAULT_EFFICIENCY_PERCENT
+        return dcWh / (eff / 100f)
+    }
+
+    fun acKwh(dcWh: Float, efficiencyPercent: Float): Float =
+        estimateAcWh(dcWh, efficiencyPercent) / 1000f
+
+    fun estimateSessionEfficiencyPercent(samples: List<HistorySample>): Float {
+        var sumOutW = 0.0
+        var sumInW = 0.0
+        for (s in samples) {
+            if (s.outputPower > 20f && s.inputVoltage > 50f && s.inputCurrent > 0.1f) {
+                val inW = (s.inputVoltage * s.inputCurrent).toDouble()
+                val ratio = s.outputPower.toDouble() / inW
+                if (ratio in 0.60..0.995) {
+                    sumOutW += s.outputPower.toDouble()
+                    sumInW += inW
+                }
+            }
+        }
+        return if (sumInW > 0.0) ((sumOutW / sumInW) * 100.0).toFloat() else DEFAULT_EFFICIENCY_PERCENT
+    }
 }
 
 object ElectricityCost {
@@ -324,6 +357,8 @@ object HistoryAggregator {
 
             val deliveredWh = if (continuedWh) (maxWh - prevEndWh).coerceAtLeast(0f) else maxWh
             val deliveredAh = if (continuedAh) (maxAh - prevEndAh).coerceAtLeast(0f) else maxAh
+            val sessionEffPct = EnergyMath.estimateSessionEfficiencyPercent(group)
+            val deliveredAcWh = EnergyMath.estimateAcWh(deliveredWh, sessionEffPct)
 
             lastEndWhByDevice[devKey] = maxWh
             lastEndAhByDevice[devKey] = maxAh
@@ -342,6 +377,7 @@ object HistoryAggregator {
                     peakPowerW = group.maxOf { it.outputPower },
                     peakTempC = group.maxOf { it.outputTemp },
                     energyWh = deliveredWh,
+                    acEnergyWh = deliveredAcWh,
                     chargeAh = deliveredAh,
                     durationMin = durMin,
                     faultCount = group.count { it.faultCode > 0 },
@@ -367,6 +403,7 @@ object HistoryAggregator {
                     peakPowerW = daySessions.maxOf { it.peakPowerW },
                     peakTempC = daySessions.maxOf { it.peakTempC },
                     energyWh = daySessions.sumOf { it.energyWh.toDouble() }.toFloat(),
+                    acEnergyWh = daySessions.sumOf { it.acEnergyWh.toDouble() }.toFloat(),
                     chargeAh = daySessions.sumOf { it.chargeAh.toDouble() }.toFloat(),
                     durationMin = daySessions.sumOf { it.durationMin },
                     faultCount = daySessions.sumOf { it.faultCount }

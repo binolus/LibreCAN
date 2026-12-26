@@ -59,6 +59,7 @@ import id.local.librecan.data.ChargeEtaCalculator
 import id.local.librecan.data.ChargeSessionSummary
 import id.local.librecan.data.ChartMetric
 import id.local.librecan.data.ElectricityCost
+import id.local.librecan.data.EnergyMath
 import id.local.librecan.data.EtaMode
 import id.local.librecan.data.HistorySample
 import id.local.librecan.data.HourlySummary
@@ -649,14 +650,32 @@ fun MonitorScreen(
                     rightValue = "%.0f%%".format(Locale.US, t.socPercent)
                 )
                 HorizontalDivider(color = c.divider)
-                val sessionCostSuffix = if (tariffPerKwh > 0 && t.sessionWh > 0f) {
-                    "  (${ElectricityCost.formatIdr(ElectricityCost.estimateIdr(t.sessionWh, tariffPerKwh))})"
-                } else ""
+                val dcSessionKwh = EnergyMath.dcKwh(t.sessionWh)
+                val acSessionWh = EnergyMath.estimateAcWh(t.sessionWh, t.efficiencyPercent)
+                val acSessionKwh = acSessionWh / 1000f
+                val dcTotalKwh = EnergyMath.dcKwh(t.totalWh)
+                val acTotalKwh = EnergyMath.acKwh(t.totalWh, t.efficiencyPercent)
                 InfoRow(
-                    leftLabel = if (isId) "Sesi Ini" else "Session",
-                    leftValue = "%.2f Ah  /  %.0f Wh%s".format(Locale.US, t.sessionAh, t.sessionWh, sessionCostSuffix),
-                    rightLabel = if (isId) "Total" else "Total",
-                    rightValue = "%.2f kWh".format(Locale.US, t.totalWh / 1000f)
+                    leftLabel = if (isId) "Sesi Ini (DC / AC)" else "Session (DC / AC)",
+                    leftValue = "%.2f / %.2f kWh".format(Locale.US, dcSessionKwh, acSessionKwh),
+                    rightLabel = if (isId) "Muatan Sesi" else "Session Charge",
+                    rightValue = "%.2f Ah".format(Locale.US, t.sessionAh)
+                )
+                HorizontalDivider(color = c.divider)
+                val hasCost = tariffPerKwh > 0 && acSessionWh > 0f
+                InfoRow(
+                    leftLabel = if (isId) "Total (DC / AC)" else "Total (DC / AC)",
+                    leftValue = "%.2f / %.2f kWh".format(Locale.US, dcTotalKwh, acTotalKwh),
+                    rightLabel = if (hasCost) {
+                        if (isId) "Biaya Sesi (AC)" else "Session Cost (AC)"
+                    } else {
+                        if (isId) "Rugi Daya" else "Power Loss"
+                    },
+                    rightValue = if (hasCost) {
+                        ElectricityCost.formatIdr(ElectricityCost.estimateIdr(acSessionWh, tariffPerKwh))
+                    } else if (t.lossWatts > 0.5f) {
+                        "%.0f W".format(Locale.US, t.lossWatts)
+                    } else "--"
                 )
                 HorizontalDivider(color = c.divider)
                 val eta = ChargeEtaCalculator.estimate(
@@ -1671,7 +1690,7 @@ fun HistoryScreen(
                                 val timeSpan = "${hmFmt.format(Date(sess.startMs))}-${hmFmt.format(Date(sess.endMs))}"
                                 Column(
                                     modifier = Modifier
-                                        .width(172.dp)
+                                        .width(188.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (active) c.accentTint else c.surfaceSoft)
                                         .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
@@ -1688,18 +1707,20 @@ fun HistoryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "%.2f kWh  |  %.1f Ah".format(Locale.US, sess.energyWh / 1000f, sess.chargeAh),
+                                        text = "DC %.2f | AC %.2f kWh".format(Locale.US, sess.energyWh / 1000f, sess.acEnergyWh / 1000f),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = c.inkSecondary
+                                        color = c.inkSecondary,
+                                        maxLines = 1
                                     )
                                     Text(
-                                        text = "${sess.durationMin} min  |  Max ${"%.0f".format(Locale.US, sess.peakTempC)} °C",
+                                        text = "%.1f Ah  |  %d min  |  %.0f °C".format(Locale.US, sess.chargeAh, sess.durationMin, sess.peakTempC),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = c.inkTertiary
+                                        color = c.inkTertiary,
+                                        maxLines = 1
                                     )
-                                    if (tariffPerKwh > 0 && sess.energyWh > 0f) {
+                                    if (tariffPerKwh > 0 && sess.acEnergyWh > 0f) {
                                         Text(
-                                            text = ElectricityCost.formatIdr(ElectricityCost.estimateIdr(sess.energyWh, tariffPerKwh)),
+                                            text = "${ElectricityCost.formatIdr(ElectricityCost.estimateIdr(sess.acEnergyWh, tariffPerKwh))} (AC)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = c.ok,
                                             fontWeight = FontWeight.Medium
@@ -1847,7 +1868,7 @@ fun HistoryScreen(
                                 val active = day.dayKey == selectedDay
                                 Column(
                                     modifier = Modifier
-                                        .width(156.dp)
+                                        .width(184.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (active) c.accentTint else c.surfaceSoft)
                                         .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
@@ -1865,18 +1886,20 @@ fun HistoryScreen(
                                         color = if (active) c.accent else c.ink
                                     )
                                     Text(
-                                        text = "%.2f kWh  |  %.1f Ah".format(Locale.US, day.energyWh / 1000f, day.chargeAh),
+                                        text = "DC %.2f | AC %.2f kWh".format(Locale.US, day.energyWh / 1000f, day.acEnergyWh / 1000f),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = c.inkSecondary
+                                        color = c.inkSecondary,
+                                        maxLines = 1
                                     )
                                     Text(
-                                        text = "${day.durationMin} min  |  Max ${"%.0f".format(Locale.US, day.peakTempC)} °C",
+                                        text = "%.1f Ah  |  %d min  |  %.0f °C".format(Locale.US, day.chargeAh, day.durationMin, day.peakTempC),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = c.inkTertiary
+                                        color = c.inkTertiary,
+                                        maxLines = 1
                                     )
-                                    if (tariffPerKwh > 0 && day.energyWh > 0f) {
+                                    if (tariffPerKwh > 0 && day.acEnergyWh > 0f) {
                                         Text(
-                                            text = ElectricityCost.formatIdr(ElectricityCost.estimateIdr(day.energyWh, tariffPerKwh)),
+                                            text = "${ElectricityCost.formatIdr(ElectricityCost.estimateIdr(day.acEnergyWh, tariffPerKwh))} (AC)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = c.ok,
                                             fontWeight = FontWeight.Medium

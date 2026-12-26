@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import id.local.librecan.LibreCanApp
 import id.local.librecan.MainActivity
 import id.local.librecan.R
+import id.local.librecan.data.EnergyMath
 import id.local.librecan.protocol.AppLang
 import id.local.librecan.protocol.FaultEntry
 import kotlinx.coroutines.CoroutineScope
@@ -167,13 +168,15 @@ class MonitorForegroundService : Service() {
                                 )
                             }
                             is MonitorAlertEvent.ChargingFinished -> {
+                                val dcKwh = EnergyMath.dcKwh(ev.sessionWh)
+                                val acKwh = EnergyMath.acKwh(ev.sessionWh, st.telemetry.efficiencyPercent)
                                 val body = if (isId) {
-                                    "Pengisian selesai / cut-off. Sesi: %.2f Ah (%.0f Wh)".format(
-                                        Locale.US, ev.sessionAh, ev.sessionWh
+                                    "Pengisian selesai / cut-off. Sesi: DC %.2f kWh / AC %.2f kWh (%.2f Ah)".format(
+                                        Locale.US, dcKwh, acKwh, ev.sessionAh
                                     )
                                 } else {
-                                    "Charging finished / cut-off. Session: %.2f Ah (%.0f Wh)".format(
-                                        Locale.US, ev.sessionAh, ev.sessionWh
+                                    "Charging finished / cut-off. Session: DC %.2f kWh / AC %.2f kWh (%.2f Ah)".format(
+                                        Locale.US, dcKwh, acKwh, ev.sessionAh
                                     )
                                 }
                                 postAlert(
