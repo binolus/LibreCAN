@@ -332,4 +332,61 @@ class CanProtocolTest {
         assertEquals("https://github.com/binolus/LibreCAN/commits/v1.6.0", matches[1].groups[3]?.value)
         assertEquals("AFS", matches[2].groups[1]?.value)
     }
+
+    @Test
+    fun chargeEtaCalculator_autoAndPrecisionModesWithCvTaper() {
+        // Standby / disabled returns null
+        assertEquals(
+            null,
+            id.local.librecan.data.ChargeEtaCalculator.estimate(
+                capacityAh = 45f,
+                currentA = 0.2f,
+                outputOn = true,
+                chargerEstSoc = 50f
+            )
+        )
+        assertEquals(
+            null,
+            id.local.librecan.data.ChargeEtaCalculator.estimate(
+                capacityAh = 0f,
+                currentA = 20f,
+                outputOn = true,
+                chargerEstSoc = 50f
+            )
+        )
+
+        // Auto mode: 45Ah, 50% -> 100% at 20A (22.5Ah total: 15.75Ah CC + 6.75Ah CV*1.75)
+        val auto = id.local.librecan.data.ChargeEtaCalculator.estimate(
+            capacityAh = 45f,
+            currentA = 20f,
+            outputOn = true,
+            chargerEstSoc = 50f,
+            targetSoc = 100
+        )!!
+        assertEquals(id.local.librecan.data.EtaMode.AUTO_EST_SOC, auto.mode)
+        assertEquals(22.5f, auto.remainingAh, 0.05f)
+        // Pure linear would be 67.5 min; CV taper pushes it to ~83 min
+        assertTrue("Expected CV-compensated ETA > 75 min, got ${auto.minutesRemaining}", auto.minutesRemaining in 78..88)
+
+        // Motor SOC precision mode: 45Ah, start 30% -> target 100% = 31.5Ah needed; 11.5Ah delivered -> 20.0Ah left
+        val precise = id.local.librecan.data.ChargeEtaCalculator.estimate(
+            capacityAh = 45f,
+            currentA = 20f,
+            outputOn = true,
+            chargerEstSoc = 85f, // ignored in precision mode
+            targetSoc = 100,
+            motorStartSoc = 30,
+            motorStartSessionAh = 1.0f,
+            currentSessionAh = 12.5f
+        )!!
+        assertEquals(id.local.librecan.data.EtaMode.MOTOR_SOC_PRECISION, precise.mode)
+        assertEquals(20.0f, precise.remainingAh, 0.05f)
+        assertTrue(precise.minutesRemaining in 70..80)
+
+        // Formatting ID / EN
+        assertEquals("~1j 25m", id.local.librecan.data.ChargeEtaCalculator.formatDuration(85, true))
+        assertEquals("~1h 25m", id.local.librecan.data.ChargeEtaCalculator.formatDuration(85, false))
+        assertEquals("~40 mnt", id.local.librecan.data.ChargeEtaCalculator.formatDuration(40, true))
+        assertEquals("Hampir penuh", id.local.librecan.data.ChargeEtaCalculator.formatDuration(0, true))
+    }
 }

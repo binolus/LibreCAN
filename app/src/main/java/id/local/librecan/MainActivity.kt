@@ -104,6 +104,10 @@ class MainActivity : ComponentActivity() {
             var autoReconnect by rememberSaveable { mutableStateOf(prefs.getBoolean("auto_reconnect", false)) }
             var bgMonitor by rememberSaveable { mutableStateOf(prefs.getBoolean("bg_monitor", false)) }
             var tariffPerKwh by rememberSaveable { mutableIntStateOf(prefs.getInt("tariff_idr_kwh", 0)) }
+            var batteryCapacityAh by rememberSaveable { mutableIntStateOf(prefs.getInt("battery_capacity_ah", 45)) }
+            var targetSocPercent by rememberSaveable { mutableIntStateOf(prefs.getInt("target_soc_pct", 100)) }
+            var motorStartSoc by rememberSaveable { mutableStateOf<Int?>(null) }
+            var motorStartSessionAh by rememberSaveable { mutableStateOf(0f) }
             var retentionDays by rememberSaveable { mutableIntStateOf(prefs.getInt("retention_days", 30)) }
             var lang by rememberSaveable {
                 mutableStateOf(if (prefs.getString("lang", "ID") == "EN") AppLang.EN else AppLang.ID)
@@ -141,8 +145,22 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.7.0" }
-                    .getOrDefault("1.7.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.8.0" }
+                    .getOrDefault("1.8.0")
+            }
+
+            // Reset session-scoped motor SOC calibration on disconnect or when a new charging session resets sessionAh
+            LaunchedEffect(state.connectionState, state.connectedAddress) {
+                if (state.connectionState == ConnectionState.DISCONNECTED) {
+                    motorStartSoc = null
+                    motorStartSessionAh = 0f
+                }
+            }
+            LaunchedEffect(state.telemetry.sessionAh) {
+                if (motorStartSoc != null && state.telemetry.sessionAh + 0.1f < motorStartSessionAh) {
+                    motorStartSoc = null
+                    motorStartSessionAh = 0f
+                }
             }
             var updateState by remember { mutableStateOf(UpdateUiState()) }
 
@@ -447,6 +465,22 @@ class MainActivity : ComponentActivity() {
                                     state = state,
                                     lang = lang,
                                     tariffPerKwh = tariffPerKwh,
+                                    batteryCapacityAh = batteryCapacityAh,
+                                    targetSocPercent = targetSocPercent,
+                                    motorStartSoc = motorStartSoc,
+                                    motorStartSessionAh = motorStartSessionAh,
+                                    onChangeBatteryCapacityAh = { ah ->
+                                        batteryCapacityAh = ah
+                                        prefs.edit().putInt("battery_capacity_ah", ah).apply()
+                                    },
+                                    onChangeTargetSocPercent = { pct ->
+                                        targetSocPercent = pct
+                                        prefs.edit().putInt("target_soc_pct", pct).apply()
+                                    },
+                                    onSetMotorStartSoc = { soc ->
+                                        motorStartSoc = soc
+                                        motorStartSessionAh = if (soc != null) state.telemetry.sessionAh else 0f
+                                    },
                                     onSetReadOnly = { bleManager.setReadOnlyLock(it) },
                                     onSetOutput = { bleManager.setPowerOutput(it) },
                                     onSetPreset = { s, v, a, lbl ->
@@ -494,6 +528,7 @@ class MainActivity : ComponentActivity() {
                                     autoReconnect = autoReconnect,
                                     bgMonitor = bgMonitor,
                                     tariffPerKwh = tariffPerKwh,
+                                    batteryCapacityAh = batteryCapacityAh,
                                     retentionDays = retentionDays,
                                     storedDayCount = state.dailySummaries.size,
                                     rawFrameCount = state.rawFrameCount,
@@ -523,6 +558,10 @@ class MainActivity : ComponentActivity() {
                                     onChangeTariffPerKwh = { rate ->
                                         tariffPerKwh = rate
                                         prefs.edit().putInt("tariff_idr_kwh", rate).apply()
+                                    },
+                                    onChangeBatteryCapacityAh = { ah ->
+                                        batteryCapacityAh = ah
+                                        prefs.edit().putInt("battery_capacity_ah", ah).apply()
                                     },
                                     onChangeRetentionDays = { daysVal ->
                                         retentionDays = daysVal

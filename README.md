@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README.id.md)
 
-**A 1.18 MB native Android controller for CAN / Huawei BLE charger modules. Zero cloud telemetry, zero GPS tracking, zero mini-app bloat.**
+**A 1.19 MB native Android controller for CAN / Huawei BLE charger modules. Zero cloud telemetry, zero GPS tracking, zero mini-app bloat.**
 
 [![Latest Release](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK_Size-1.18_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK_Size-1.19_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#installation)
 [![Telemetry](https://img.shields.io/badge/Cloud_Telemetry-None-137333?style=flat-square)](#privacy-and-permissions)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-262626?style=flat-square)](LICENSE)
@@ -34,10 +34,10 @@ On launch, the stock app also:
 
 ### Measured Comparison
 
-| Metric | Stock App (v2.2.6) | LibreCAN (v1.7.0) |
+| Metric | Stock App (v2.2.6) | LibreCAN (v1.8.0) |
 |---|---|---|
 | Architecture | WeChat Mini Program in Tencent SaaA container | Native Android (Kotlin + Jetpack Compose) |
-| Release APK Size | 103.37 MB | **1.18 MB** (98.9% smaller) |
+| Release APK Size | 103.37 MB | **1.19 MB** (98.8% smaller) |
 | Declared Permissions | 25 (contacts, camera, audio, phone state, etc.) | BLE Scan (`neverForLocation`), BLE Connect, optional background monitor & manual GitHub updater |
 | Background Cloud / WebSocket | Always-on `wss://cancontrol.cn` | **None** |
 | GPS Location Collection | Reads WGS84 GPS and uploads to server | **None** |
@@ -48,7 +48,7 @@ On launch, the stock app also:
 ## Features
 
 - **Direct BLE GATT Control**: Scans and connects to `CAN_`, `CEV_`, and `ODM_` modules using service `0xFFF0` (`FFF2` write, `FFF1` notify, MTU `265`, `100 ms` command pacing). Auto-unlocks with saved per-device PIN (factory default `0000`) using `FF` / `A0` handshake detection.
-- **Real-Time Telemetry**: Output voltage, current, power, and efficiency in tabular numerals, plus AC input V/A/W, inlet/outlet temperatures, SOC, session Ah/Wh, and cumulative kWh.
+- **Real-Time Telemetry & Charge ETA**: Output voltage, current, power, and efficiency in tabular numerals, plus AC input V/A/W, inlet/outlet temperatures, voltage-estimated `Est. SOC`, session Ah/Wh, cumulative kWh, and dual-mode charging time estimation (Automatic `Est. SOC` + CV taper, or Motor SOC Precision calibrated against real delivered Ah).
 - **Safety-First Controls**:
   - Read-Only Safety Lock enabled by default on connect (configurable in Settings).
   - Confirmation dialog before toggling output ON/OFF.
@@ -66,7 +66,7 @@ On launch, the stock app also:
 
 ## Installation
 
-1. Download `LibreCAN-v1.7.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v1.8.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install the signed APK on Android 8.0+ (API 26 or newer).
 3. Grant Bluetooth scan/connect permission when prompted (Android 12+ does not require location permission).
 4. Power on your `CAN_`, `CEV_`, or `ODM_` charger module and tap **Scan Devices**.

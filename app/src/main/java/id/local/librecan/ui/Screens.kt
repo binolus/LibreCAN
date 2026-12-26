@@ -14,12 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,15 +55,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import id.local.librecan.ble.AppUiState
 import id.local.librecan.ble.ConnectionState
 import id.local.librecan.ble.ScannedDevice
+import id.local.librecan.data.ChargeEtaCalculator
 import id.local.librecan.data.ChartMetric
 import id.local.librecan.data.ElectricityCost
+import id.local.librecan.data.EtaMode
 import id.local.librecan.data.HistorySample
 import id.local.librecan.data.HourlySummary
 import id.local.librecan.protocol.AppLang
 import id.local.librecan.ui.theme.LocalLibreCanColors
 import id.local.librecan.update.GitHubUpdateChecker
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -314,6 +314,13 @@ fun MonitorScreen(
     state: AppUiState,
     lang: AppLang,
     tariffPerKwh: Int,
+    batteryCapacityAh: Int,
+    targetSocPercent: Int,
+    motorStartSoc: Int?,
+    motorStartSessionAh: Float,
+    onChangeBatteryCapacityAh: (Int) -> Unit,
+    onChangeTargetSocPercent: (Int) -> Unit,
+    onSetMotorStartSoc: (Int?) -> Unit,
     onSetReadOnly: (Boolean) -> Unit,
     onSetOutput: (Boolean) -> Unit,
     onSetPreset: (Int, Float, Float, String) -> Unit,
@@ -337,6 +344,7 @@ fun MonitorScreen(
     var confirmOutputTarget by remember { mutableStateOf<Boolean?>(null) }
     var editSlot by remember { mutableStateOf<Int?>(null) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showEtaDialog by remember { mutableStateOf(false) }
     var showPowerDialog by remember { mutableStateOf(false) }
     var showTwoStageDialog by remember { mutableStateOf(false) }
     var showSoftStartDialog by remember { mutableStateOf(false) }
@@ -608,7 +616,7 @@ fun MonitorScreen(
                 InfoRow(
                     leftLabel = if (isId) "Suhu Out / In" else "Temp Out / In",
                     leftValue = "%.1f / %.1f °C".format(Locale.US, t.outputTemp, t.inputTemp),
-                    rightLabel = "SOC",
+                    rightLabel = "Est. SOC",
                     rightValue = "%.0f%%".format(Locale.US, t.socPercent)
                 )
                 HorizontalDivider(color = c.divider)
@@ -621,6 +629,68 @@ fun MonitorScreen(
                     rightLabel = if (isId) "Total" else "Total",
                     rightValue = "%.2f kWh".format(Locale.US, t.totalWh / 1000f)
                 )
+                HorizontalDivider(color = c.divider)
+                val eta = ChargeEtaCalculator.estimate(
+                    capacityAh = batteryCapacityAh.toFloat(),
+                    currentA = t.outputCurrent,
+                    outputOn = t.outputOn,
+                    chargerEstSoc = t.socPercent,
+                    targetSoc = targetSocPercent,
+                    motorStartSoc = motorStartSoc,
+                    motorStartSessionAh = motorStartSessionAh,
+                    currentSessionAh = t.sessionAh
+                )
+                val etaTitle = when {
+                    batteryCapacityAh <= 0 -> if (isId) "Nonaktif" else "Off"
+                    eta == null -> if (isId) "Standby ($batteryCapacityAh Ah)" else "Standby ($batteryCapacityAh Ah)"
+                    else -> "${ChargeEtaCalculator.formatDuration(eta.minutesRemaining, isId)}  (${"%.1f".format(Locale.US, eta.remainingAh)} Ah)"
+                }
+                val etaSubtitle = when {
+                    batteryCapacityAh <= 0 -> if (isId) "Ketuk untuk atur kapasitas baterai (Ah)" else "Tap to set battery capacity (Ah)"
+                    motorStartSoc != null -> if (isId) {
+                        "Presisi: SOC motor $motorStartSoc% -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                    } else {
+                        "Precision: Motor SOC $motorStartSoc% -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                    }
+                    else -> if (isId) {
+                        "Otomatis: Est. SOC -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                    } else {
+                        "Auto: Est. SOC -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showEtaDialog = true }
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Est. Selesai" else "Est. Charge Time",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                        Text(
+                            text = etaTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = etaSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkTertiary
+                        )
+                    }
+                    Text(
+                        text = if (isId) "Atur" else "Tune",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
@@ -1220,6 +1290,140 @@ fun MonitorScreen(
             }
         )
     }
+
+    if (showEtaDialog) {
+        var capInput by remember { mutableStateOf(if (batteryCapacityAh > 0) batteryCapacityAh.toString() else "45") }
+        var targetDraft by remember { mutableIntStateOf(targetSocPercent) }
+        var useMotorSoc by remember { mutableStateOf(motorStartSoc != null) }
+        var motorSocDraft by remember {
+            mutableFloatStateOf((motorStartSoc ?: t.socPercent.roundToInt()).toFloat().coerceIn(5f, 95f))
+        }
+        AlertDialog(
+            onDismissRequest = { showEtaDialog = false },
+            title = { Text(if (isId) "Estimasi Waktu Cas" else "Charge Time Estimate") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (isId) {
+                            "Mode Otomatis memakai Est. SOC modul. Aktifkan SOC Motor untuk hasil presisi memakai Ah riil charger."
+                        } else {
+                            "Auto mode uses module Est. SOC. Enable Motor SOC for precise estimates using real delivered Ah."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                    OutlinedTextField(
+                        value = capInput,
+                        onValueChange = { s -> capInput = s.filter { it.isDigit() }.take(4) },
+                        label = { Text(if (isId) "Kapasitas baterai (Ah, 0 = mati)" else "Battery capacity (Ah, 0 = off)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(30, 45, 50, 52).forEach { ah ->
+                            val active = capInput.toIntOrNull() == ah
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { capInput = ah.toString() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$ah Ah",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (active) c.accent else c.inkSecondary,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isId) "Target" else "Target",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                        listOf(80, 90, 100).forEach { pct ->
+                            val active = targetDraft == pct
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { targetDraft = pct },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$pct%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (active) c.accent else c.inkSecondary,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = c.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Kalibrasi SOC Motor (Presisi)" else "Motor SOC Calibration (Precise)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) "Isi angka % di speedometer motor saat ini" else "Enter current % from your bike dashboard",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        Switch(checked = useMotorSoc, onCheckedChange = { useMotorSoc = it })
+                    }
+                    if (useMotorSoc) {
+                        StepSlider(
+                            label = if (isId) "SOC Motor Saat Ini" else "Current Motor SOC",
+                            valueText = "${motorSocDraft.roundToInt()}%",
+                            rangeText = "0-95%",
+                            value = motorSocDraft,
+                            min = 0f,
+                            max = 95f,
+                            step = 1f,
+                            onValueChange = { motorSocDraft = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val parsedCap = capInput.toIntOrNull()?.coerceIn(0, 500) ?: 45
+                    onChangeBatteryCapacityAh(parsedCap)
+                    onChangeTargetSocPercent(targetDraft)
+                    onSetMotorStartSoc(if (useMotorSoc) motorSocDraft.roundToInt() else null)
+                    showEtaDialog = false
+                }) { Text(if (isId) "Simpan" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEtaDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1268,7 +1472,6 @@ fun HistoryScreen(
         val h = selectedHour
         if (d != null && h != null) onLoadHourSamples(d, h) else emptyList()
     }
-    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
     LazyColumn(
         modifier = modifier
@@ -1304,9 +1507,17 @@ fun HistoryScreen(
                         onClick = onExportAllCsv,
                         shape = RoundedCornerShape(100.dp),
                         border = BorderStroke(1.dp, c.accent),
-                        modifier = Modifier.height(44.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
-                        Text(if (isId) "Ekspor Semua" else "Export All", color = c.accent, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = if (isId) "Ekspor Semua" else "Export All",
+                            color = c.accent,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1410,25 +1621,38 @@ fun HistoryScreen(
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
                             onClick = { onExportDayCsv(dayKey) },
                             shape = RoundedCornerShape(100.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .heightIn(min = 46.dp)
                         ) {
-                            Text(if (isId) "Ekspor CSV ($dayKey)" else "Export CSV ($dayKey)")
+                            Text(
+                                text = if (isId) "Ekspor CSV" else "Export CSV",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = { confirmDeleteDay = dayKey },
                             shape = RoundedCornerShape(100.dp),
                             border = BorderStroke(1.dp, c.error),
-                            modifier = Modifier.height(46.dp)
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 46.dp)
                         ) {
-                            Text(if (isId) "Hapus" else "Delete", color = c.error)
+                            Text(
+                                text = if (isId) "Hapus" else "Delete",
+                                color = c.error,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -1544,49 +1768,6 @@ fun HistoryScreen(
                     )
                 }
             }
-
-            // Detail sample log list for selected hour (newest first, capped cleanly at 60 rows)
-            if (hourSamples.isNotEmpty()) {
-                item {
-                    HorizontalDivider(color = c.divider)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (isId) "Log Sampel Jam Ini" else "Hour Sample Log",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink
-                    )
-                }
-                itemsIndexed(
-                    items = hourSamples.asReversed().take(60),
-                    key = { idx, row -> "${row.timestampMs}_$idx" }
-                ) { _, row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = timeFmt.format(Date(row.timestampMs)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkTertiary
-                        )
-                        Text(
-                            text = "%.1fV  %.1fA  %.0fW  %.0f°C".format(
-                                Locale.US,
-                                row.outputVoltage,
-                                row.outputCurrent,
-                                row.outputPower,
-                                row.outputTemp
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (row.faultCode > 0) c.error else c.ink
-                        )
-                    }
-                    HorizontalDivider(color = c.divider)
-                }
-            }
         }
     }
 
@@ -1626,6 +1807,7 @@ fun SettingsScreen(
     autoReconnect: Boolean,
     bgMonitor: Boolean,
     tariffPerKwh: Int,
+    batteryCapacityAh: Int,
     retentionDays: Int,
     storedDayCount: Int,
     rawFrameCount: Int,
@@ -1636,6 +1818,7 @@ fun SettingsScreen(
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleBgMonitor: (Boolean) -> Unit,
     onChangeTariffPerKwh: (Int) -> Unit,
+    onChangeBatteryCapacityAh: (Int) -> Unit,
     onChangeRetentionDays: (Int) -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenRepo: () -> Unit,
@@ -1647,6 +1830,7 @@ fun SettingsScreen(
     val isId = lang == AppLang.ID
     var confirmClearAll by remember { mutableStateOf(false) }
     var showTariffDialog by remember { mutableStateOf(false) }
+    var showCapacityDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -1936,6 +2120,72 @@ fun SettingsScreen(
                 }
                 HorizontalDivider(color = c.divider)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isId) "Kapasitas Baterai (ETA)" else "Battery Capacity (ETA)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (batteryCapacityAh > 0) "$batteryCapacityAh Ah" else (if (isId) "Nonaktif" else "Off"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (batteryCapacityAh > 0) c.accent else c.inkSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    val capPresets = listOf(0 to (if (isId) "Mati" else "Off"), 30 to "30 Ah", 45 to "45 Ah", 50 to "50 Ah")
+                    val isCapCustom = batteryCapacityAh > 0 && capPresets.none { it.first == batteryCapacityAh }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        capPresets.forEach { (ah, label) ->
+                            val active = batteryCapacityAh == ah
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { onChangeBatteryCapacityAh(ah) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) c.accent else c.inkSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isCapCustom) c.accentTint else c.surfaceSoft)
+                                .border(1.dp, if (isCapCustom) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                .clickable { showCapacityDialog = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isId) "Kustom" else "Custom",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isCapCustom) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isCapCustom) c.accent else c.inkSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = c.divider)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (isId) "Retensi Log SQLite Lokal" else "Local SQLite Retention",
                         style = MaterialTheme.typography.bodyMedium,
@@ -2155,6 +2405,34 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showTariffDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
+
+    if (showCapacityDialog) {
+        var input by remember { mutableStateOf(if (batteryCapacityAh > 0) batteryCapacityAh.toString() else "45") }
+        AlertDialog(
+            onDismissRequest = { showCapacityDialog = false },
+            title = { Text(if (isId) "Kapasitas Baterai (Ah)" else "Battery Capacity (Ah)") },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { s -> input = s.filter { it.isDigit() }.take(4) },
+                    label = { Text("Ah (0 = ${if (isId) "nonaktif" else "off"})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val parsed = input.toIntOrNull()?.coerceIn(0, 500) ?: 45
+                    onChangeBatteryCapacityAh(parsed)
+                    showCapacityDialog = false
+                }) { Text(if (isId) "Simpan" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCapacityDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
             }
         )
     }

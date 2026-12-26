@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README.id.md)
 
-**Aplikasi Android native 1,18 MB untuk mengontrol modul charger BLE CAN / Huawei. Tanpa telemetri cloud, tanpa pelacakan GPS, tanpa bloat mini-app.**
+**Aplikasi Android native 1,19 MB untuk mengontrol modul charger BLE CAN / Huawei. Tanpa telemetri cloud, tanpa pelacakan GPS, tanpa bloat mini-app.**
 
 [![Rilis Terbaru](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
-[![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.18_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.19_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#cara-pasang)
 [![Telemetri](https://img.shields.io/badge/Telemetri_Cloud-Nihil-137333?style=flat-square)](#privasi-dan-izin)
 [![Lisensi: GPL v3](https://img.shields.io/badge/Lisensi-GPLv3-262626?style=flat-square)](LICENSE)
@@ -34,10 +34,10 @@ Saat dibuka, aplikasi asli tersebut juga:
 
 ### Perbandingan Terukur
 
-| Aspek | Aplikasi Asli (v2.2.6) | LibreCAN (v1.7.0) |
+| Aspek | Aplikasi Asli (v2.2.6) | LibreCAN (v1.8.0) |
 |---|---|---|
 | Arsitektur | WeChat Mini Program di kontainer Tencent SaaA | Android Native (Kotlin + Jetpack Compose) |
-| Ukuran APK Release | 103,37 MB | **1,18 MB** (98,9% lebih kecil) |
+| Ukuran APK Release | 103,37 MB | **1,19 MB** (98,8% lebih kecil) |
 | Izin Android | 25 izin (kontak, kamera, mikrofon, status telepon, dll.) | BLE Scan (`neverForLocation`), BLE Connect, pantau latar opsional, dan updater GitHub manual |
 | Koneksi Cloud / WebSocket | Selalu terhubung ke `wss://cancontrol.cn` | **Tidak ada** |
 | Pengumpulan Lokasi GPS | Mengambil GPS WGS84 dan mengunggah ke server | **Tidak ada** |
@@ -48,7 +48,7 @@ Saat dibuka, aplikasi asli tersebut juga:
 ## Fitur Utama
 
 - **Kontrol BLE GATT Langsung**: Memindai dan terhubung ke modul `CAN_`, `CEV_`, dan `ODM_` lewat service `0xFFF0` (`FFF2` write, `FFF1` notify, MTU `265`, jeda antrean `100 ms`). Mendukung auto-login PIN tersimpan per perangkat (default pabrik `0000`) dengan deteksi prefix `FF` / `A0` otomatis.
-- **Telemetri Real-Time**: Tampilan angka tabular untuk tegangan, arus, daya, dan efisiensi output, ditambah input AC (V/A/W), suhu keluar/masuk, SOC, energi sesi (Ah/Wh), dan total kWh.
+- **Telemetri Real-Time & Estimasi Waktu Cas (ETA)**: Tampilan angka tabular untuk tegangan, arus, daya, dan efisiensi output, ditambah input AC (V/A/W), suhu keluar/masuk, `Est. SOC` tegangan modul, energi sesi (Ah/Wh), total kWh, serta estimasi waktu selesai dual-mode (Otomatis dengan kompensasi fase CV maupun Presisi berbasis SOC awal motor dikurangi Ah riil masuk).
 - **Kontrol Berbasis Keselamatan**:
   - **Kunci Baca-Saja** aktif otomatis saat baru terhubung (bisa diatur di Setelan).
   - Dialog konfirmasi sebelum menyalakan atau mematikan output DC.
@@ -66,7 +66,7 @@ Saat dibuka, aplikasi asli tersebut juga:
 
 ## Cara Pasang
 
-1. Unduh `LibreCAN-v1.7.0.apk` dari halaman [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Unduh `LibreCAN-v1.8.0.apk` dari halaman [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Pasang APK bertanda tangan di Android 8.0 ke atas (API 26+).
 3. Berikan izin Bluetooth saat diminta (di Android 12+ tidak meminta izin lokasi).
 4. Nyalakan modul charger `CAN_`, `CEV_`, atau `ODM_` lalu tekan **Pindai Perangkat**.

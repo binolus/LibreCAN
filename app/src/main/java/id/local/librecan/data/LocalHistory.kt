@@ -125,3 +125,98 @@ object ElectricityCost {
         return "${sign}Rp $sb"
     }
 }
+
+enum class EtaMode { AUTO_EST_SOC, MOTOR_SOC_PRECISION }
+
+data class ChargeEtaResult(
+    val minutesRemaining: Int,
+    val remainingAh: Float,
+    val effectiveSocPercent: Float,
+    val mode: EtaMode
+)
+
+/**
+ * Dual-mode charging time estimator (CC + CV taper):
+ * - AUTO_EST_SOC: uses charger's voltage-estimated SOC + configured battery capacity (Ah).
+ * - MOTOR_SOC_PRECISION: uses user's starting motor/BMS SOC (%) minus real delivered session Ah.
+ */
+object ChargeEtaCalculator {
+    private const val CV_KNEE_PERCENT = 85f
+    private const val CV_TAPER_FROM_CC = 1.75f
+    private const val CV_TAPER_IN_CV = 1.30f
+
+    fun estimate(
+        capacityAh: Float,
+        currentA: Float,
+        outputOn: Boolean,
+        chargerEstSoc: Float,
+        targetSoc: Int = 100,
+        motorStartSoc: Int? = null,
+        motorStartSessionAh: Float = 0f,
+        currentSessionAh: Float = 0f
+    ): ChargeEtaResult? {
+        if (!outputOn || capacityAh <= 0f || currentA < 0.8f) return null
+        val safeTarget = targetSoc.coerceIn(50, 100).toFloat()
+
+        val mode: EtaMode
+        val effectiveSoc: Float
+        val remainingAh: Float
+
+        if (motorStartSoc != null) {
+            mode = EtaMode.MOTOR_SOC_PRECISION
+            val startSoc = motorStartSoc.coerceIn(0, 99).toFloat()
+            val delivered = (currentSessionAh - motorStartSessionAh).coerceAtLeast(0f)
+            val neededFromStart = capacityAh * ((safeTarget - startSoc).coerceAtLeast(0f) / 100f)
+            remainingAh = (neededFromStart - delivered).coerceAtLeast(0f)
+            effectiveSoc = (startSoc + (delivered / capacityAh) * 100f).coerceIn(0f, 100f)
+        } else {
+            mode = EtaMode.AUTO_EST_SOC
+            effectiveSoc = chargerEstSoc.coerceIn(0f, 100f)
+            remainingAh = capacityAh * ((safeTarget - effectiveSoc).coerceAtLeast(0f) / 100f)
+        }
+
+        if (remainingAh <= 0.05f || effectiveSoc >= safeTarget) {
+            return ChargeEtaResult(0, 0f, effectiveSoc, mode)
+        }
+
+        val totalHours = if (effectiveSoc >= CV_KNEE_PERCENT) {
+            // Already inside CV taper region; current is already tapering down
+            (remainingAh / currentA) * CV_TAPER_IN_CV
+        } else {
+            val ccEndSoc = minOf(safeTarget, CV_KNEE_PERCENT)
+            val ccSpan = (ccEndSoc - effectiveSoc).coerceAtLeast(0f)
+            val cvSpan = (safeTarget - ccEndSoc).coerceAtLeast(0f)
+            val totalSpan = (ccSpan + cvSpan).coerceAtLeast(0.01f)
+            val ccAh = remainingAh * (ccSpan / totalSpan)
+            val cvAh = remainingAh * (cvSpan / totalSpan)
+            (ccAh / currentA) + ((cvAh / currentA) * CV_TAPER_FROM_CC)
+        }
+
+        val minutes = kotlin.math.round(totalHours * 60f).toInt().coerceIn(1, 24 * 60)
+        return ChargeEtaResult(
+            minutesRemaining = minutes,
+            remainingAh = remainingAh,
+            effectiveSocPercent = effectiveSoc,
+            mode = mode
+        )
+    }
+
+    fun formatDuration(minutes: Int, isIndonesian: Boolean): String {
+        if (minutes <= 0) return if (isIndonesian) "Hampir penuh" else "Almost full"
+        val h = minutes / 60
+        val m = minutes % 60
+        return if (isIndonesian) {
+            when {
+                h > 0 && m > 0 -> "~${h}j ${m}m"
+                h > 0 -> "~${h} jam"
+                else -> "~${m} mnt"
+            }
+        } else {
+            when {
+                h > 0 && m > 0 -> "~${h}h ${m}m"
+                h > 0 -> "~${h}h"
+                else -> "~${m} min"
+            }
+        }
+    }
+}
