@@ -56,6 +56,7 @@ import id.local.librecan.ble.AppUiState
 import id.local.librecan.ble.ConnectionState
 import id.local.librecan.ble.ScannedDevice
 import id.local.librecan.data.ChargeEtaCalculator
+import id.local.librecan.data.ChargeSessionSummary
 import id.local.librecan.data.ChartMetric
 import id.local.librecan.data.ElectricityCost
 import id.local.librecan.data.EtaMode
@@ -64,6 +65,8 @@ import id.local.librecan.data.HourlySummary
 import id.local.librecan.protocol.AppLang
 import id.local.librecan.ui.theme.LocalLibreCanColors
 import id.local.librecan.update.GitHubUpdateChecker
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -1426,6 +1429,8 @@ fun MonitorScreen(
     }
 }
 
+private enum class HistoryViewMode { SESSIONS, DAILY }
+
 @Composable
 fun HistoryScreen(
     state: AppUiState,
@@ -1433,19 +1438,27 @@ fun HistoryScreen(
     tariffPerKwh: Int,
     onLoadHourly: (String) -> List<HourlySummary>,
     onLoadHourSamples: (String, Int) -> List<HistorySample>,
+    onLoadSessionSamples: (Long, Long) -> List<HistorySample>,
     onExportDayCsv: (String) -> Unit,
+    onExportSessionCsv: (ChargeSessionSummary) -> Unit,
     onExportAllCsv: () -> Unit,
     onDeleteDay: (String) -> Unit,
+    onDeleteSession: (ChargeSessionSummary) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalLibreCanColors.current
     val isId = lang == AppLang.ID
     val days = state.dailySummaries
+    val sessions = state.chargeSessions
+    val hmFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
 
+    var viewMode by remember { mutableStateOf(HistoryViewMode.SESSIONS) }
     var selectedMetric by remember { mutableStateOf(ChartMetric.OV) }
     var selectedDay by remember { mutableStateOf<String?>(null) }
     var selectedHour by remember { mutableStateOf<Int?>(null) }
+    var selectedSessionKey by remember { mutableStateOf<String?>(null) }
     var confirmDeleteDay by remember { mutableStateOf<String?>(null) }
+    var confirmDeleteSession by remember { mutableStateOf<ChargeSessionSummary?>(null) }
 
     LaunchedEffect(days) {
         if (days.isEmpty()) {
@@ -1455,6 +1468,21 @@ fun HistoryScreen(
             selectedDay = days.first().dayKey
             selectedHour = null
         }
+    }
+
+    LaunchedEffect(sessions) {
+        if (sessions.isEmpty()) {
+            selectedSessionKey = null
+        } else if (selectedSessionKey == null || sessions.none { it.sessionKey == selectedSessionKey }) {
+            selectedSessionKey = sessions.first().sessionKey
+        }
+    }
+
+    val selectedSession = remember(selectedSessionKey, sessions) {
+        sessions.firstOrNull { it.sessionKey == selectedSessionKey }
+    }
+    val sessionSamples = remember(selectedSession, sessions) {
+        selectedSession?.let { onLoadSessionSamples(it.startMs, it.endMs) } ?: emptyList()
     }
 
     val hourlyList = remember(selectedDay, days) {
@@ -1494,9 +1522,9 @@ fun HistoryScreen(
                     )
                     Text(
                         text = if (isId) {
-                            "${days.size} hari tersimpan di SQLite lokal."
+                            "${sessions.size} sesi  |  ${days.size} hari di SQLite lokal."
                         } else {
-                            "${days.size} days stored in local SQLite."
+                            "${sessions.size} sessions  |  ${days.size} days in local SQLite."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkSecondary
@@ -1549,123 +1577,18 @@ fun HistoryScreen(
                 }
             }
         } else {
-            // Daily picker strip
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isId) "Ringkasan Harian" else "Daily Summary",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        days.forEach { day ->
-                            val active = day.dayKey == selectedDay
-                            Column(
-                                modifier = Modifier
-                                    .width(156.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        selectedDay = day.dayKey
-                                        selectedHour = null
-                                    }
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = day.dayKey,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (active) c.accent else c.ink
-                                )
-                                Text(
-                                    text = "%.2f kWh  |  %.1f Ah".format(Locale.US, day.energyWh / 1000f, day.chargeAh),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = c.inkSecondary
-                                )
-                                Text(
-                                    text = "${day.durationMin} min  |  Max ${"%.0f".format(Locale.US, day.peakTempC)} °C",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = c.inkTertiary
-                                )
-                                if (tariffPerKwh > 0 && day.energyWh > 0f) {
-                                    Text(
-                                        text = ElectricityCost.formatIdr(ElectricityCost.estimateIdr(day.energyWh, tariffPerKwh)),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = c.ok,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                if (day.faultCount > 0) {
-                                    Text(
-                                        text = if (isId) "${day.faultCount} fault" else "${day.faultCount} faults",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = c.error,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Day actions row
-            selectedDay?.let { dayKey ->
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = { onExportDayCsv(dayKey) },
-                            shape = RoundedCornerShape(100.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 46.dp)
-                        ) {
-                            Text(
-                                text = if (isId) "Ekspor CSV" else "Export CSV",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { confirmDeleteDay = dayKey },
-                            shape = RoundedCornerShape(100.dp),
-                            border = BorderStroke(1.dp, c.error),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                            modifier = Modifier.heightIn(min = 46.dp)
-                        ) {
-                            Text(
-                                text = if (isId) "Hapus" else "Delete",
-                                color = c.error,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Metric filter row
+            // View mode switcher: Per Sesi vs Harian
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ChartMetric.entries.forEach { metric ->
-                        val active = metric == selectedMetric
+                    val tabs = listOf(
+                        HistoryViewMode.SESSIONS to (if (isId) "Per Sesi (${sessions.size})" else "Sessions (${sessions.size})"),
+                        HistoryViewMode.DAILY to (if (isId) "Harian (${days.size})" else "Daily (${days.size})")
+                    )
+                    tabs.forEach { (mode, label) ->
+                        val active = viewMode == mode
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -1673,12 +1596,12 @@ fun HistoryScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (active) c.accentTint else c.surfaceSoft)
                                 .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                .clickable { selectedMetric = metric },
+                                .clickable { viewMode = mode },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = metric.label,
-                                style = MaterialTheme.typography.bodySmall,
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (active) c.accent else c.inkSecondary,
                                 maxLines = 1
@@ -1688,13 +1611,12 @@ fun HistoryScreen(
                 }
             }
 
-            // Hourly breakdown bar/chips (00:00-23:59)
-            if (hourlyList.isNotEmpty()) {
+            if (viewMode == HistoryViewMode.SESSIONS) {
+                // Per-charge session picker strip
                 item {
-                    val maxVal = hourlyList.maxOfOrNull { it.metricValue(selectedMetric) }?.coerceAtLeast(1f) ?: 1f
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isId) "Detail Per Jam (00:00-23:59)" else "Hourly Breakdown (00:00-23:59)",
+                            text = if (isId) "Sesi Pengisian" else "Charge Sessions",
                             style = MaterialTheme.typography.titleMedium,
                             color = c.ink
                         )
@@ -1702,73 +1624,410 @@ fun HistoryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Bottom
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            hourlyList.forEach { bucket ->
-                                val active = bucket.hour == selectedHour
-                                val v = bucket.metricValue(selectedMetric)
-                                val barH = (20 + (v / maxVal) * 56).dp
+                            sessions.forEach { sess ->
+                                val active = sess.sessionKey == selectedSessionKey
+                                val timeSpan = "${hmFmt.format(Date(sess.startMs))}-${hmFmt.format(Date(sess.endMs))}"
                                 Column(
                                     modifier = Modifier
-                                        .width(58.dp)
+                                        .width(172.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (active) c.accentTint else c.surfaceSoft)
                                         .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                        .clickable { selectedHour = bucket.hour }
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        .clickable { selectedSessionKey = sess.sessionKey }
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "%.0f".format(Locale.US, v),
+                                        text = "${sess.dayKey}  $timeSpan",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (active) c.accent else c.inkSecondary
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .width(18.dp)
-                                            .height(barH)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(if (bucket.faultCount > 0) c.error else c.accent)
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) c.accent else c.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "%02d:00".format(Locale.US, bucket.hour),
+                                        text = "%.2f kWh  |  %.1f Ah".format(Locale.US, sess.energyWh / 1000f, sess.chargeAh),
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = c.ink
+                                        color = c.inkSecondary
                                     )
+                                    Text(
+                                        text = "${sess.durationMin} min  |  Max ${"%.0f".format(Locale.US, sess.peakTempC)} °C",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.inkTertiary
+                                    )
+                                    if (tariffPerKwh > 0 && sess.energyWh > 0f) {
+                                        Text(
+                                            text = ElectricityCost.formatIdr(ElectricityCost.estimateIdr(sess.energyWh, tariffPerKwh)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.ok,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    if (sess.faultCount > 0) {
+                                        Text(
+                                            text = if (isId) "${sess.faultCount} fault" else "${sess.faultCount} faults",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.error,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Hour line chart
-            item {
-                val hLabel = selectedHour?.let { "%02d:00-%02d:59".format(Locale.US, it, it) } ?: ""
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (hLabel.isNotEmpty()) {
-                        Text(
-                            text = if (isId) "Grafik Jam $hLabel (${hourSamples.size} sampel)" else "Hour $hLabel Chart (${hourSamples.size} samples)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
+                // Session actions row
+                selectedSession?.let { sess ->
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { onExportSessionCsv(sess) },
+                                shape = RoundedCornerShape(100.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    text = if (isId) "Ekspor CSV Sesi" else "Export Session CSV",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { confirmDeleteSession = sess },
+                                shape = RoundedCornerShape(100.dp),
+                                border = BorderStroke(1.dp, c.error),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier.heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    text = if (isId) "Hapus" else "Delete",
+                                    color = c.error,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Metric filter row
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ChartMetric.entries.forEach { metric ->
+                            val active = metric == selectedMetric
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { selectedMetric = metric },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = metric.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) c.accent else c.inkSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Full-session line chart
+                item {
+                    val sessLabel = selectedSession?.let {
+                        "${it.dayKey} ${hmFmt.format(Date(it.startMs))}-${hmFmt.format(Date(it.endMs))}"
+                    } ?: ""
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (sessLabel.isNotEmpty()) {
+                            Text(
+                                text = if (isId) {
+                                    "Grafik Sesi $sessLabel (${sessionSamples.size} sampel)"
+                                } else {
+                                    "Session $sessLabel Chart (${sessionSamples.size} samples)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        TelemetryLineChart(
+                            samples = sessionSamples,
+                            metric = selectedMetric,
+                            lineColor = c.accent,
+                            emptyText = if (isId) {
+                                "Butuh minimal 2 sampel pada sesi ini untuk menggambar grafik."
+                            } else {
+                                "Need at least 2 samples in this session to draw a chart."
+                            }
                         )
                     }
-                    TelemetryLineChart(
-                        samples = hourSamples,
-                        metric = selectedMetric,
-                        lineColor = c.accent,
-                        emptyText = if (isId) {
-                            "Butuh minimal 2 sampel pada jam ini untuk menggambar grafik."
-                        } else {
-                            "Need at least 2 samples in this hour to draw a chart."
+                }
+            } else {
+                // Daily picker strip
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isId) "Ringkasan Harian" else "Daily Summary",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            days.forEach { day ->
+                                val active = day.dayKey == selectedDay
+                                Column(
+                                    modifier = Modifier
+                                        .width(156.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) c.accentTint else c.surfaceSoft)
+                                        .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            selectedDay = day.dayKey
+                                            selectedHour = null
+                                        }
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = day.dayKey,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) c.accent else c.ink
+                                    )
+                                    Text(
+                                        text = "%.2f kWh  |  %.1f Ah".format(Locale.US, day.energyWh / 1000f, day.chargeAh),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.inkSecondary
+                                    )
+                                    Text(
+                                        text = "${day.durationMin} min  |  Max ${"%.0f".format(Locale.US, day.peakTempC)} °C",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.inkTertiary
+                                    )
+                                    if (tariffPerKwh > 0 && day.energyWh > 0f) {
+                                        Text(
+                                            text = ElectricityCost.formatIdr(ElectricityCost.estimateIdr(day.energyWh, tariffPerKwh)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.ok,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    if (day.faultCount > 0) {
+                                        Text(
+                                            text = if (isId) "${day.faultCount} fault" else "${day.faultCount} faults",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.error,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    )
+                    }
+                }
+
+                // Day actions row
+                selectedDay?.let { dayKey ->
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { onExportDayCsv(dayKey) },
+                                shape = RoundedCornerShape(100.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    text = if (isId) "Ekspor CSV" else "Export CSV",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { confirmDeleteDay = dayKey },
+                                shape = RoundedCornerShape(100.dp),
+                                border = BorderStroke(1.dp, c.error),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier.heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    text = if (isId) "Hapus" else "Delete",
+                                    color = c.error,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Metric filter row
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ChartMetric.entries.forEach { metric ->
+                            val active = metric == selectedMetric
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) c.accentTint else c.surfaceSoft)
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .clickable { selectedMetric = metric },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = metric.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) c.accent else c.inkSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Hourly breakdown bar/chips (00:00-23:59)
+                if (hourlyList.isNotEmpty()) {
+                    item {
+                        val maxVal = hourlyList.maxOfOrNull { it.metricValue(selectedMetric) }?.coerceAtLeast(1f) ?: 1f
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = if (isId) "Detail Per Jam (00:00-23:59)" else "Hourly Breakdown (00:00-23:59)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.ink
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                hourlyList.forEach { bucket ->
+                                    val active = bucket.hour == selectedHour
+                                    val v = bucket.metricValue(selectedMetric)
+                                    val barH = (20 + (v / maxVal) * 56).dp
+                                    Column(
+                                        modifier = Modifier
+                                            .width(58.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (active) c.accentTint else c.surfaceSoft)
+                                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                            .clickable { selectedHour = bucket.hour }
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "%.0f".format(Locale.US, v),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (active) c.accent else c.inkSecondary
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(18.dp)
+                                                .height(barH)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(if (bucket.faultCount > 0) c.error else c.accent)
+                                        )
+                                        Text(
+                                            text = "%02d:00".format(Locale.US, bucket.hour),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = c.ink
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Hour line chart
+                item {
+                    val hLabel = selectedHour?.let { "%02d:00-%02d:59".format(Locale.US, it, it) } ?: ""
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (hLabel.isNotEmpty()) {
+                            Text(
+                                text = if (isId) "Grafik Jam $hLabel (${hourSamples.size} sampel)" else "Hour $hLabel Chart (${hourSamples.size} samples)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        TelemetryLineChart(
+                            samples = hourSamples,
+                            metric = selectedMetric,
+                            lineColor = c.accent,
+                            emptyText = if (isId) {
+                                "Butuh minimal 2 sampel pada jam ini untuk menggambar grafik."
+                            } else {
+                                "Need at least 2 samples in this hour to draw a chart."
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    confirmDeleteSession?.let { sess ->
+        val span = "${sess.dayKey} ${hmFmt.format(Date(sess.startMs))}-${hmFmt.format(Date(sess.endMs))}"
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSession = null },
+            title = { Text(if (isId) "Hapus sesi ini?" else "Delete this session?") },
+            text = {
+                Text(
+                    if (isId) "Semua sampel lokal pada sesi $span akan dihapus permanen."
+                    else "All local samples in session $span will be permanently deleted."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSession(sess)
+                        confirmDeleteSession = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onAccent)
+                ) { Text(if (isId) "Hapus" else "Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteSession = null }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
     }
 
     confirmDeleteDay?.let { dayKey ->

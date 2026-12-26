@@ -34,7 +34,7 @@ On launch, the stock app also:
 
 ### Measured Comparison
 
-| Metric | Stock App (v2.2.6) | LibreCAN (v1.8.0) |
+| Metric | Stock App (v2.2.6) | LibreCAN (v1.9.0) |
 |---|---|---|
 | Architecture | WeChat Mini Program in Tencent SaaA container | Native Android (Kotlin + Jetpack Compose) |
 | Release APK Size | 103.37 MB | **1.19 MB** (98.8% smaller) |
@@ -55,7 +55,7 @@ On launch, the stock app also:
   - Slider controls with fine `-` / `+` buttons and live power preview (`V x A`) for Presets 1-4, Two-Stage charging, Power Limit, Soft Start (`5-20 s`), and Delay Shutdown (`0-600 min`). No BLE commands are sent until you press **Apply / Save**.
 - **Interactive Fan Curve Editor**: Visual estimated fan curve (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0 scaled dynamically to the connected charger's max current, and Silent Mode ceiling `MUF` 50-200) with draggable handles, temperature/current axis toggle, and 1-tap presets (Quiet, Balanced, Cool).
 - **Readable Fault Decoding**: Decodes Huawei `HW48XX` and ZTE `ZX48XX` fault bitmasks into clear Indonesian/English warnings with a tab indicator badge.
-- **Local Daily & Hourly History (SQLite) + Cost Estimate**: Adaptive local recording (5 s while actively charging, 30 s in standby, immediate on fault change). Browse by calendar day, inspect hourly bars (`00:00-23:59`), view per-hour line charts and sample logs, estimate local charging cost (`Rp/kWh`), set retention (`30` / `90` days / `Keep All`), and export CSV via Android Storage Access Framework.
+- **Local Per-Session & Daily History (SQLite) + Cost Estimate**: Adaptive local recording (5 s while actively charging, 30 s in standby, immediate on fault change). Switch between **Sessions** (automatic physical charge segmentation with full-session chart, per-session delete, and CSV export) and **Daily** summaries with hourly bars (`00:00-23:59`), accurate reconnect-safe totals, local charging cost (`Rp/kWh`), and retention (`30` / `90` days / `Keep All`).
 - **Optional Background Monitoring & Alerts**: Keep BLE telemetry and SQLite logging active with the screen off via a local foreground service, with alerts when charging finishes or a hard fault occurs.
 - **Custom Labels, Keep Screen On, Auto-Reconnect, & Offline Diagnostics**: Save local charger aliases and Preset 1-4 names, toggle Keep Screen On and Auto-Reconnect, and copy the last 25 raw RX hex frames (no PIN/GPS) for GitHub Issue debugging.
 - **Manual GitHub Updates & Bilingual Changelog (ID/EN)**: Dedicated **App Updates** card in Settings with an automatic ID/EN changelog timeline matching the app language, clickable links, download progress ring, and direct GitHub Repository button. Network is only accessed when you tap **Check Updates**.
@@ -66,7 +66,7 @@ On launch, the stock app also:
 
 ## Installation
 
-1. Download `LibreCAN-v1.8.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v1.9.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install the signed APK on Android 8.0+ (API 26 or newer).
 3. Grant Bluetooth scan/connect permission when prompted (Android 12+ does not require location permission).
 4. Power on your `CAN_`, `CEV_`, or `ODM_` charger module and tap **Scan Devices**.

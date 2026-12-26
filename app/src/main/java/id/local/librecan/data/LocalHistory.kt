@@ -31,6 +31,21 @@ data class DailySummary(
     val faultCount: Int
 )
 
+data class ChargeSessionSummary(
+    val sessionKey: String,    // "${startMs}_${endMs}"
+    val dayKey: String,        // yyyy-MM-dd (local time of startMs)
+    val startMs: Long,
+    val endMs: Long,
+    val sampleCount: Int,
+    val peakPowerW: Float,
+    val peakTempC: Float,
+    val energyWh: Float,
+    val chargeAh: Float,
+    val durationMin: Int,
+    val faultCount: Int,
+    val deviceId: String = ""
+)
+
 data class HourlySummary(
     val hour: Int,             // 0..23
     val sampleCount: Int,
@@ -218,5 +233,119 @@ object ChargeEtaCalculator {
                 else -> "~${m} min"
             }
         }
+    }
+}
+
+/**
+ * Segments chronological telemetry samples into real physical charging sessions,
+ * preventing Wh/Ah double-counting across BLE reconnects or continuous non-reset counters.
+ */
+object HistoryAggregator {
+    const val SESSION_GAP_MS = 20 * 60_000L
+    private const val WH_RESET_TOLERANCE = 15f
+    private const val AH_RESET_TOLERANCE = 0.2f
+
+    fun buildChargeSessions(samplesAsc: List<HistorySample>): List<ChargeSessionSummary> {
+        if (samplesAsc.isEmpty()) return emptyList()
+        val sorted = if (isSortedByTime(samplesAsc)) samplesAsc else samplesAsc.sortedBy { it.timestampMs }
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+        // Split into physical session groups
+        val groups = mutableListOf<MutableList<HistorySample>>()
+        var current = mutableListOf(sorted.first())
+        groups.add(current)
+
+        for (i in 1 until sorted.size) {
+            val prev = sorted[i - 1]
+            val cur = sorted[i]
+            val deviceChanged = prev.deviceId.isNotEmpty() && cur.deviceId.isNotEmpty() && prev.deviceId != cur.deviceId
+            val longGap = (cur.timestampMs - prev.timestampMs) > SESSION_GAP_MS
+            val whReset = prev.sessionWh > 20f && (cur.sessionWh + WH_RESET_TOLERANCE) < prev.sessionWh
+            val ahReset = prev.sessionAh > 0.3f && (cur.sessionAh + AH_RESET_TOLERANCE) < prev.sessionAh
+
+            if (deviceChanged || longGap || whReset || ahReset) {
+                current = mutableListOf(cur)
+                groups.add(current)
+            } else {
+                current.add(cur)
+            }
+        }
+
+        // Compute delivered Wh/Ah per physical session (subtracting prior end baseline if counter kept climbing across a gap)
+        val lastEndWhByDevice = hashMapOf<String, Float>()
+        val lastEndAhByDevice = hashMapOf<String, Float>()
+        val sessions = mutableListOf<ChargeSessionSummary>()
+
+        for (group in groups) {
+            val first = group.first()
+            val last = group.last()
+            val devKey = first.deviceId
+            val maxWh = group.maxOf { it.sessionWh }.coerceAtLeast(0f)
+            val maxAh = group.maxOf { it.sessionAh }.coerceAtLeast(0f)
+
+            val prevEndWh = lastEndWhByDevice[devKey] ?: 0f
+            val prevEndAh = lastEndAhByDevice[devKey] ?: 0f
+
+            // If counter did NOT reset since the previous session of this device, count only the incremental delta
+            val continuedWh = prevEndWh > 20f && (first.sessionWh + WH_RESET_TOLERANCE) >= prevEndWh
+            val continuedAh = prevEndAh > 0.3f && (first.sessionAh + AH_RESET_TOLERANCE) >= prevEndAh
+
+            val deliveredWh = if (continuedWh) (maxWh - prevEndWh).coerceAtLeast(0f) else maxWh
+            val deliveredAh = if (continuedAh) (maxAh - prevEndAh).coerceAtLeast(0f) else maxAh
+
+            lastEndWhByDevice[devKey] = maxWh
+            lastEndAhByDevice[devKey] = maxAh
+
+            val durMin = if (last.timestampMs > first.timestampMs) {
+                ((last.timestampMs - first.timestampMs) / 60_000L).toInt().coerceAtLeast(1)
+            } else 0
+
+            sessions.add(
+                ChargeSessionSummary(
+                    sessionKey = "${first.timestampMs}_${last.timestampMs}",
+                    dayKey = dayFmt.format(Date(first.timestampMs)),
+                    startMs = first.timestampMs,
+                    endMs = last.timestampMs,
+                    sampleCount = group.size,
+                    peakPowerW = group.maxOf { it.outputPower },
+                    peakTempC = group.maxOf { it.outputTemp },
+                    energyWh = deliveredWh,
+                    chargeAh = deliveredAh,
+                    durationMin = durMin,
+                    faultCount = group.count { it.faultCode > 0 },
+                    deviceId = devKey
+                )
+            )
+        }
+
+        return sessions.sortedByDescending { it.startMs }
+    }
+
+    fun buildDailySummaries(samplesAsc: List<HistorySample>): List<DailySummary> {
+        val sessions = buildChargeSessions(samplesAsc)
+        if (sessions.isEmpty()) return emptyList()
+        return sessions
+            .groupBy { it.dayKey }
+            .entries
+            .sortedByDescending { it.key }
+            .map { (dayKey, daySessions) ->
+                DailySummary(
+                    dayKey = dayKey,
+                    sampleCount = daySessions.sumOf { it.sampleCount },
+                    peakPowerW = daySessions.maxOf { it.peakPowerW },
+                    peakTempC = daySessions.maxOf { it.peakTempC },
+                    energyWh = daySessions.sumOf { it.energyWh.toDouble() }.toFloat(),
+                    chargeAh = daySessions.sumOf { it.chargeAh.toDouble() }.toFloat(),
+                    durationMin = daySessions.sumOf { it.durationMin },
+                    faultCount = daySessions.sumOf { it.faultCount }
+                )
+            }
+    }
+
+    private fun isSortedByTime(list: List<HistorySample>): Boolean {
+        for (i in 1 until list.size) {
+            if (list[i].timestampMs < list[i - 1].timestampMs) return false
+        }
+        return true
     }
 }

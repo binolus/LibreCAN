@@ -65,61 +65,24 @@ class TelemetryDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
     }
 
     fun getDailySummaries(): List<DailySummary> {
-        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        data class Acc(
-            var count: Int = 0,
-            var peakW: Float = 0f,
-            var peakT: Float = 0f,
-            val sessionMaxWh: HashMap<Long, Float> = hashMapOf(),
-            val sessionMaxAh: HashMap<Long, Float> = hashMapOf(),
-            var firstMs: Long = Long.MAX_VALUE,
-            var lastMs: Long = 0L,
-            var faults: Int = 0
-        )
-
-        val buckets = linkedMapOf<String, Acc>()
-        readableDatabase.rawQuery(
-            "SELECT timestamp_ms, session_id, ow, ot, ah, wh, fault_code FROM $TABLE ORDER BY timestamp_ms DESC",
-            null
-        ).use { cur ->
-            while (cur.moveToNext()) {
-                val ts = cur.getLong(0)
-                val sid = cur.getLong(1)
-                val key = dayFmt.format(Date(ts))
-                val acc = buckets.getOrPut(key) { Acc() }
-                acc.count++
-                val ow = cur.getFloat(2)
-                val ot = cur.getFloat(3)
-                val ah = cur.getFloat(4)
-                val wh = cur.getFloat(5)
-                val fault = cur.getInt(6)
-                if (ow > acc.peakW) acc.peakW = ow
-                if (ot > acc.peakT) acc.peakT = ot
-                val prevAh = acc.sessionMaxAh[sid] ?: 0f
-                if (ah > prevAh) acc.sessionMaxAh[sid] = ah
-                val prevWh = acc.sessionMaxWh[sid] ?: 0f
-                if (wh > prevWh) acc.sessionMaxWh[sid] = wh
-                if (ts < acc.firstMs) acc.firstMs = ts
-                if (ts > acc.lastMs) acc.lastMs = ts
-                if (fault > 0) acc.faults++
-            }
-        }
-        return buckets.entries.map { (day, acc) ->
-            val durMin = if (acc.lastMs > acc.firstMs) {
-                ((acc.lastMs - acc.firstMs) / 60_000L).toInt().coerceAtLeast(1)
-            } else 0
-            DailySummary(
-                dayKey = day,
-                sampleCount = acc.count,
-                peakPowerW = acc.peakW,
-                peakTempC = acc.peakT,
-                energyWh = acc.sessionMaxWh.values.sum(),
-                chargeAh = acc.sessionMaxAh.values.sum(),
-                durationMin = durMin,
-                faultCount = acc.faults
-            )
-        }
+        val all = getAllSamples(limit = 50_000)
+        return HistoryAggregator.buildDailySummaries(all)
     }
+
+    fun getChargeSessions(): List<ChargeSessionSummary> {
+        val all = getAllSamples(limit = 50_000)
+        return HistoryAggregator.buildChargeSessions(all)
+    }
+
+    fun getSamplesInRange(startMs: Long, endMs: Long): List<HistorySample> =
+        queryRange(startMs, endMs)
+
+    fun deleteRange(startMs: Long, endMs: Long): Int =
+        writableDatabase.delete(
+            TABLE,
+            "timestamp_ms >= ? AND timestamp_ms <= ?",
+            arrayOf(startMs.toString(), endMs.toString())
+        )
 
     fun getHourlySummaries(dayKey: String): List<HourlySummary> {
         val (startMs, endMs) = dayRangeMs(dayKey) ?: return emptyList()

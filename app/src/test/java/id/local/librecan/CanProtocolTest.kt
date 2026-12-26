@@ -389,4 +389,70 @@ class CanProtocolTest {
         assertEquals("~40 mnt", id.local.librecan.data.ChargeEtaCalculator.formatDuration(40, true))
         assertEquals("Hampir penuh", id.local.librecan.data.ChargeEtaCalculator.formatDuration(0, true))
     }
+
+    @Test
+    fun historyAggregator_preventsReconnectDoubleCountAndSplitsPhysicalSessions() {
+        val base = 1_766_707_200_000L // 2025-12-26 00:00:00 UTC
+        fun sample(minOffset: Long, ah: Float, wh: Float, ow: Float = 1600f, ot: Float = 42f, fault: Int = 0) =
+            HistorySample(
+                timestampMs = base + minOffset * 60_000L,
+                outputVoltage = 82f,
+                outputCurrent = 20f,
+                outputPower = ow,
+                outputTemp = ot,
+                inputVoltage = 229f,
+                inputCurrent = 7.5f,
+                socPercent = 70f,
+                sessionAh = ah,
+                sessionWh = wh,
+                faultCode = fault,
+                deviceId = "DEV1"
+            )
+
+        // Session 1: 0..50 min with 3 BLE reconnects (counter keeps climbing 0 -> 2000Wh / 24.5Ah)
+        val s1 = listOf(
+            sample(0, 2.0f, 160f),
+            sample(15, 8.0f, 650f),
+            sample(22, 11.0f, 900f),   // after reconnect 1 (< 20 min gap, monotonic)
+            sample(35, 17.5f, 1430f),  // after reconnect 2
+            sample(50, 24.5f, 2000f, ot = 58f, fault = 1)
+        )
+        // Session 2: 3 hours later, charger power-cycled (counter reset 0 -> 950Wh / 11.5Ah), 25 min duration
+        val s2 = listOf(
+            sample(230, 0.5f, 40f),
+            sample(245, 7.0f, 580f),
+            sample(255, 11.5f, 950f, ot = 51f)
+        )
+        // Session 3: 2 hours after S2 WITHOUT AC power-cycle (counter continues 950 -> 1450Wh / 11.5 -> 17.5Ah), 15 min
+        val s3 = listOf(
+            sample(375, 11.5f, 950f),
+            sample(390, 17.5f, 1450f)
+        )
+
+        val all = s1 + s2 + s3
+        val sessions = id.local.librecan.data.HistoryAggregator.buildChargeSessions(all)
+        assertEquals(3, sessions.size)
+        // Newest first: s3, s2, s1
+        assertEquals(500f, sessions[0].energyWh, 0.1f)
+        assertEquals(6.0f, sessions[0].chargeAh, 0.1f)
+        assertEquals(15, sessions[0].durationMin)
+
+        assertEquals(950f, sessions[1].energyWh, 0.1f)
+        assertEquals(11.5f, sessions[1].chargeAh, 0.1f)
+        assertEquals(25, sessions[1].durationMin)
+
+        assertEquals(2000f, sessions[2].energyWh, 0.1f)
+        assertEquals(24.5f, sessions[2].chargeAh, 0.1f)
+        assertEquals(50, sessions[2].durationMin)
+        assertEquals(1, sessions[2].faultCount)
+
+        // Daily summary sums physical sessions (2000 + 950 + 500 = 3450 Wh, 24.5 + 11.5 + 6.0 = 42.0 Ah, 50 + 25 + 15 = 90 min)
+        val days = id.local.librecan.data.HistoryAggregator.buildDailySummaries(all)
+        assertEquals(1, days.size)
+        assertEquals(3450f, days[0].energyWh, 0.1f)
+        assertEquals(42.0f, days[0].chargeAh, 0.1f)
+        assertEquals(90, days[0].durationMin)
+        assertEquals(58f, days[0].peakTempC, 0.1f)
+        assertEquals(1, days[0].faultCount)
+    }
 }

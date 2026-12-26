@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import id.local.librecan.data.ChargeSessionSummary
 import id.local.librecan.data.DailySummary
 import id.local.librecan.data.HistorySample
 import id.local.librecan.data.HourlySummary
@@ -73,6 +74,7 @@ data class AppUiState(
     val powerLimitW: Float = 2700f,
     val history: List<HistorySample> = emptyList(),
     val dailySummaries: List<DailySummary> = emptyList(),
+    val chargeSessions: List<ChargeSessionSummary> = emptyList(),
     val rawFrameCount: Int = 0,
     val lastLog: String = ""
 ) {
@@ -458,11 +460,16 @@ class BleManager(private val context: Context) {
 
     fun clearHistory() {
         runCatching { telemetryDb.deleteAll() }
-        _state.update { it.copy(history = emptyList(), dailySummaries = emptyList()) }
+        _state.update { it.copy(history = emptyList(), dailySummaries = emptyList(), chargeSessions = emptyList()) }
     }
 
     fun deleteDayHistory(dayKey: String) {
         runCatching { telemetryDb.deleteDay(dayKey) }
+        refreshDailySummaries()
+    }
+
+    fun deleteSessionHistory(startMs: Long, endMs: Long) {
+        runCatching { telemetryDb.deleteRange(startMs, endMs) }
         refreshDailySummaries()
     }
 
@@ -473,8 +480,10 @@ class BleManager(private val context: Context) {
     }
 
     fun refreshDailySummaries() {
-        val list = runCatching { telemetryDb.getDailySummaries() }.getOrDefault(emptyList())
-        _state.update { it.copy(dailySummaries = list) }
+        val all = runCatching { telemetryDb.getAllSamples(limit = 50_000) }.getOrDefault(emptyList())
+        val sessions = id.local.librecan.data.HistoryAggregator.buildChargeSessions(all)
+        val days = id.local.librecan.data.HistoryAggregator.buildDailySummaries(all)
+        _state.update { it.copy(dailySummaries = days, chargeSessions = sessions) }
     }
 
     fun getHourlySummaries(dayKey: String): List<HourlySummary> =
@@ -482,6 +491,9 @@ class BleManager(private val context: Context) {
 
     fun getSamplesForHour(dayKey: String, hour: Int): List<HistorySample> =
         runCatching { telemetryDb.getSamplesForHour(dayKey, hour) }.getOrDefault(emptyList())
+
+    fun getSamplesInRange(startMs: Long, endMs: Long): List<HistorySample> =
+        runCatching { telemetryDb.getSamplesInRange(startMs, endMs) }.getOrDefault(emptyList())
 
     fun getSamplesForDay(dayKey: String): List<HistorySample> =
         runCatching { telemetryDb.getSamplesForDay(dayKey) }.getOrDefault(emptyList())

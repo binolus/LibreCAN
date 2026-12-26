@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
             val currentTab = navState.currentTab
             var activeExitToast by remember { mutableStateOf<Toast?>(null) }
             var pendingExportDay by remember { mutableStateOf<String?>(null) }
+            var pendingExportRange by remember { mutableStateOf<Pair<Long, Long>?>(null) }
 
             DisposableEffect(Unit) {
                 onDispose {
@@ -145,8 +146,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.8.0" }
-                    .getOrDefault("1.8.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.9.0" }
+                    .getOrDefault("1.9.0")
             }
 
             // Reset session-scoped motor SOC calibration on disconnect or when a new charging session resets sessionAh
@@ -350,11 +351,12 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.CreateDocument("text/csv")
             ) { uri ->
                 if (uri != null) {
+                    val range = pendingExportRange
                     val day = pendingExportDay
-                    val samples = if (day != null) {
-                        bleManager.getSamplesForDay(day)
-                    } else {
-                        bleManager.getAllStoredSamples()
+                    val samples = when {
+                        range != null -> bleManager.getSamplesInRange(range.first, range.second)
+                        day != null -> bleManager.getSamplesForDay(day)
+                        else -> bleManager.getAllStoredSamples()
                     }
                     val csv = LocalHistoryCsv.toCsv(samples)
                     runCatching {
@@ -508,15 +510,24 @@ class MainActivity : ComponentActivity() {
                                     tariffPerKwh = tariffPerKwh,
                                     onLoadHourly = { day -> bleManager.getHourlySummaries(day) },
                                     onLoadHourSamples = { day, hr -> bleManager.getSamplesForHour(day, hr) },
+                                    onLoadSessionSamples = { s, e -> bleManager.getSamplesInRange(s, e) },
                                     onExportDayCsv = { day ->
+                                        pendingExportRange = null
                                         pendingExportDay = day
                                         csvExportLauncher.launch("librecan_$day.csv")
                                     },
+                                    onExportSessionCsv = { sess ->
+                                        pendingExportDay = null
+                                        pendingExportRange = sess.startMs to sess.endMs
+                                        csvExportLauncher.launch("librecan_session_${sess.dayKey}.csv")
+                                    },
                                     onExportAllCsv = {
                                         pendingExportDay = null
+                                        pendingExportRange = null
                                         csvExportLauncher.launch("librecan_all_${System.currentTimeMillis()}.csv")
                                     },
-                                    onDeleteDay = { day -> bleManager.deleteDayHistory(day) }
+                                    onDeleteDay = { day -> bleManager.deleteDayHistory(day) },
+                                    onDeleteSession = { sess -> bleManager.deleteSessionHistory(sess.startMs, sess.endMs) }
                                 )
 
                                 else -> SettingsScreen(
