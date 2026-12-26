@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
             val prefs = remember { getSharedPreferences("librecan_prefs", MODE_PRIVATE) }
             var darkTheme by rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
             var keepScreenOn by rememberSaveable { mutableStateOf(prefs.getBoolean("keep_screen_on", false)) }
+            var showBatteryVisual by rememberSaveable { mutableStateOf(prefs.getBoolean("show_battery_visual", true)) }
             var defaultReadOnly by rememberSaveable { mutableStateOf(prefs.getBoolean("default_readonly", true)) }
             var autoReconnect by rememberSaveable { mutableStateOf(prefs.getBoolean("auto_reconnect", false)) }
             var bgMonitor by rememberSaveable { mutableStateOf(prefs.getBoolean("bg_monitor", false)) }
@@ -146,8 +147,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.9.0" }
-                    .getOrDefault("1.9.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.10.0" }
+                    .getOrDefault("1.10.0")
             }
 
             // Reset session-scoped motor SOC calibration on disconnect or when a new charging session resets sessionAh
@@ -471,6 +472,7 @@ class MainActivity : ComponentActivity() {
                                     targetSocPercent = targetSocPercent,
                                     motorStartSoc = motorStartSoc,
                                     motorStartSessionAh = motorStartSessionAh,
+                                    showBatteryVisual = showBatteryVisual,
                                     onChangeBatteryCapacityAh = { ah ->
                                         batteryCapacityAh = ah
                                         prefs.edit().putInt("battery_capacity_ah", ah).apply()
@@ -534,6 +536,7 @@ class MainActivity : ComponentActivity() {
                                     appVersion = appVersion,
                                     darkTheme = darkTheme,
                                     keepScreenOn = keepScreenOn,
+                                    showBatteryVisual = showBatteryVisual,
                                     lang = lang,
                                     defaultReadOnly = defaultReadOnly,
                                     autoReconnect = autoReconnect,
@@ -550,6 +553,10 @@ class MainActivity : ComponentActivity() {
                                     onToggleKeepScreenOn = { enabled ->
                                         keepScreenOn = enabled
                                         prefs.edit().putBoolean("keep_screen_on", enabled).apply()
+                                    },
+                                    onToggleBatteryVisual = { enabled ->
+                                        showBatteryVisual = enabled
+                                        prefs.edit().putBoolean("show_battery_visual", enabled).apply()
                                     },
                                     onToggleLang = { chosen ->
                                         lang = chosen

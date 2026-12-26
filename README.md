@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README.id.md)
 
-**A 1.19 MB native Android controller for CAN / Huawei BLE charger modules. Zero cloud telemetry, zero GPS tracking, zero mini-app bloat.**
+**A 1.21 MB native Android controller for CAN / Huawei BLE charger modules. Zero cloud telemetry, zero GPS tracking, zero mini-app bloat.**
 
 [![Latest Release](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK_Size-1.19_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK_Size-1.21_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#installation)
 [![Telemetry](https://img.shields.io/badge/Cloud_Telemetry-None-137333?style=flat-square)](#privacy-and-permissions)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-262626?style=flat-square)](LICENSE)
@@ -34,10 +34,10 @@ On launch, the stock app also:
 
 ### Measured Comparison
 
-| Metric | Stock App (v2.2.6) | LibreCAN (v1.9.0) |
+| Metric | Stock App (v2.2.6) | LibreCAN (v1.10.0) |
 |---|---|---|
 | Architecture | WeChat Mini Program in Tencent SaaA container | Native Android (Kotlin + Jetpack Compose) |
-| Release APK Size | 103.37 MB | **1.19 MB** (98.8% smaller) |
+| Release APK Size | 103.37 MB | **1.21 MB** (98.8% smaller) |
 | Declared Permissions | 25 (contacts, camera, audio, phone state, etc.) | BLE Scan (`neverForLocation`), BLE Connect, optional background monitor & manual GitHub updater |
 | Background Cloud / WebSocket | Always-on `wss://cancontrol.cn` | **None** |
 | GPS Location Collection | Reads WGS84 GPS and uploads to server | **None** |
@@ -48,14 +48,14 @@ On launch, the stock app also:
 ## Features
 
 - **Direct BLE GATT Control**: Scans and connects to `CAN_`, `CEV_`, and `ODM_` modules using service `0xFFF0` (`FFF2` write, `FFF1` notify, MTU `265`, `100 ms` command pacing). Auto-unlocks with saved per-device PIN (factory default `0000`) using `FF` / `A0` handshake detection.
-- **Real-Time Telemetry & Charge ETA**: Output voltage, current, power, and efficiency in tabular numerals, plus AC input V/A/W, inlet/outlet temperatures, voltage-estimated `Est. SOC`, session Ah/Wh, cumulative kWh, and dual-mode charging time estimation (Automatic `Est. SOC` + CV taper, or Motor SOC Precision calibrated against real delivered Ah).
+- **Real-Time Telemetry, Battery Visual & Charge ETA**: Output voltage, current, power, and efficiency in tabular numerals, toggleable large animated battery SOC gauge card, AC input V/A/W, inlet/outlet temperatures, voltage-estimated `Est. SOC`, session Ah/Wh, cumulative kWh, and dual-mode charging time estimation.
 - **Safety-First Controls**:
   - Read-Only Safety Lock enabled by default on connect (configurable in Settings).
   - Confirmation dialog before toggling output ON/OFF.
   - Slider controls with fine `-` / `+` buttons and live power preview (`V x A`) for Presets 1-4, Two-Stage charging, Power Limit, Soft Start (`5-20 s`), and Delay Shutdown (`0-600 min`). No BLE commands are sent until you press **Apply / Save**.
 - **Interactive Fan Curve Editor**: Visual estimated fan curve (`LFS` 20-200, `MFS` 200-255, `UFS` 2-20, `AFS` 0.1-3.0 scaled dynamically to the connected charger's max current, and Silent Mode ceiling `MUF` 50-200) with draggable handles, temperature/current axis toggle, and 1-tap presets (Quiet, Balanced, Cool).
 - **Readable Fault Decoding**: Decodes Huawei `HW48XX` and ZTE `ZX48XX` fault bitmasks into clear Indonesian/English warnings with a tab indicator badge.
-- **Local Per-Session & Daily History (SQLite) + Cost Estimate**: Adaptive local recording (5 s while actively charging, 30 s in standby, immediate on fault change). Switch between **Sessions** (automatic physical charge segmentation with full-session chart, per-session delete, and CSV export) and **Daily** summaries with hourly bars (`00:00-23:59`), accurate reconnect-safe totals, local charging cost (`Rp/kWh`), and retention (`30` / `90` days / `Keep All`).
+- **Local Per-Session & Daily History (SQLite) + Interactive Chart**: Adaptive local recording (5 s while actively charging, 30 s in standby, immediate on fault change). Switch between **Sessions** and **Daily** summaries with scrubbable & zoomable (`1x/2x/4x`) line charts, decoded fault breakdown, accurate reconnect-safe totals, local charging cost (`Rp/kWh`), CSV export, and retention (`30` / `90` days / `Keep All`).
 - **Optional Background Monitoring & Alerts**: Keep BLE telemetry and SQLite logging active with the screen off via a local foreground service, with alerts when charging finishes or a hard fault occurs.
 - **Custom Labels, Keep Screen On, Auto-Reconnect, & Offline Diagnostics**: Save local charger aliases and Preset 1-4 names, toggle Keep Screen On and Auto-Reconnect, and copy the last 25 raw RX hex frames (no PIN/GPS) for GitHub Issue debugging.
 - **Manual GitHub Updates & Bilingual Changelog (ID/EN)**: Dedicated **App Updates** card in Settings with an automatic ID/EN changelog timeline matching the app language, clickable links, download progress ring, and direct GitHub Repository button. Network is only accessed when you tap **Check Updates**.
@@ -66,7 +66,7 @@ On launch, the stock app also:
 
 ## Installation
 
-1. Download `LibreCAN-v1.9.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v1.10.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install the signed APK on Android 8.0+ (API 26 or newer).
 3. Grant Bluetooth scan/connect permission when prompted (Android 12+ does not require location permission).
 4. Power on your `CAN_`, `CEV_`, or `ODM_` charger module and tap **Scan Devices**.

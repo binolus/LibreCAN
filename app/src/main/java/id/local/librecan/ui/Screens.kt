@@ -63,6 +63,7 @@ import id.local.librecan.data.EtaMode
 import id.local.librecan.data.HistorySample
 import id.local.librecan.data.HourlySummary
 import id.local.librecan.protocol.AppLang
+import id.local.librecan.protocol.CanProtocol
 import id.local.librecan.ui.theme.LocalLibreCanColors
 import id.local.librecan.update.GitHubUpdateChecker
 import java.text.SimpleDateFormat
@@ -321,6 +322,7 @@ fun MonitorScreen(
     targetSocPercent: Int,
     motorStartSoc: Int?,
     motorStartSessionAh: Float,
+    showBatteryVisual: Boolean,
     onChangeBatteryCapacityAh: (Int) -> Unit,
     onChangeTargetSocPercent: (Int) -> Unit,
     onSetMotorStartSoc: (Int?) -> Unit,
@@ -550,6 +552,30 @@ fun MonitorScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // Optional large animated Battery SOC Visual Card (toggleable in Settings)
+        if (showBatteryVisual) {
+            item {
+                val cardEta = ChargeEtaCalculator.estimate(
+                    capacityAh = batteryCapacityAh.toFloat(),
+                    currentA = t.outputCurrent,
+                    outputOn = t.outputOn,
+                    chargerEstSoc = t.socPercent,
+                    targetSoc = targetSocPercent,
+                    motorStartSoc = motorStartSoc,
+                    motorStartSessionAh = motorStartSessionAh,
+                    currentSessionAh = t.sessionAh
+                )?.let { ChargeEtaCalculator.formatDuration(it.minutesRemaining, isId) }
+
+                BatterySocCard(
+                    socPercent = t.socPercent,
+                    isCharging = t.outputOn && t.outputCurrent >= 0.5f,
+                    outputPowerW = t.outputPower,
+                    etaText = cardEta,
+                    lang = lang
+                )
             }
         }
 
@@ -1759,11 +1785,7 @@ fun HistoryScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (sessLabel.isNotEmpty()) {
                             Text(
-                                text = if (isId) {
-                                    "Grafik Sesi $sessLabel (${sessionSamples.size} sampel)"
-                                } else {
-                                    "Session $sessLabel Chart (${sessionSamples.size} samples)"
-                                },
+                                text = if (isId) "Grafik Sesi $sessLabel" else "Session $sessLabel",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.inkSecondary
                             )
@@ -1772,11 +1794,23 @@ fun HistoryScreen(
                             samples = sessionSamples,
                             metric = selectedMetric,
                             lineColor = c.accent,
+                            lang = lang,
                             emptyText = if (isId) {
-                                "Butuh minimal 2 sampel pada sesi ini untuk menggambar grafik."
+                                "Butuh minimal 2 titik pada sesi ini untuk menggambar grafik."
                             } else {
-                                "Need at least 2 samples in this session to draw a chart."
+                                "Need at least 2 points in this session to draw a chart."
                             }
+                        )
+                    }
+                }
+
+                // Decoded fault explanations for this session
+                val sessionFaults = sessionSamples.filter { it.faultCode > 0 }
+                if (sessionFaults.isNotEmpty()) {
+                    item {
+                        RecordedFaultsCard(
+                            faultSamples = sessionFaults,
+                            isId = isId
                         )
                     }
                 }
@@ -1983,7 +2017,7 @@ fun HistoryScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (hLabel.isNotEmpty()) {
                             Text(
-                                text = if (isId) "Grafik Jam $hLabel (${hourSamples.size} sampel)" else "Hour $hLabel Chart (${hourSamples.size} samples)",
+                                text = if (isId) "Grafik Jam $hLabel" else "Hour $hLabel",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.inkSecondary
                             )
@@ -1992,11 +2026,23 @@ fun HistoryScreen(
                             samples = hourSamples,
                             metric = selectedMetric,
                             lineColor = c.accent,
+                            lang = lang,
                             emptyText = if (isId) {
-                                "Butuh minimal 2 sampel pada jam ini untuk menggambar grafik."
+                                "Butuh minimal 2 titik pada jam ini untuk menggambar grafik."
                             } else {
-                                "Need at least 2 samples in this hour to draw a chart."
+                                "Need at least 2 points in this hour to draw a chart."
                             }
+                        )
+                    }
+                }
+
+                // Decoded fault explanations for this hour
+                val hourFaults = hourSamples.filter { it.faultCode > 0 }
+                if (hourFaults.isNotEmpty()) {
+                    item {
+                        RecordedFaultsCard(
+                            faultSamples = hourFaults,
+                            isId = isId
                         )
                     }
                 }
@@ -2061,6 +2107,7 @@ fun SettingsScreen(
     appVersion: String,
     darkTheme: Boolean,
     keepScreenOn: Boolean,
+    showBatteryVisual: Boolean,
     lang: AppLang,
     defaultReadOnly: Boolean,
     autoReconnect: Boolean,
@@ -2072,6 +2119,7 @@ fun SettingsScreen(
     rawFrameCount: Int,
     onToggleTheme: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
+    onToggleBatteryVisual: (Boolean) -> Unit,
     onToggleLang: (AppLang) -> Unit,
     onToggleDefaultReadOnly: (Boolean) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
@@ -2169,6 +2217,33 @@ fun SettingsScreen(
                     Switch(
                         checked = keepScreenOn,
                         onCheckedChange = onToggleKeepScreenOn,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
+                }
+                HorizontalDivider(color = c.divider)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Tampilan Baterai SOC" else "Battery Visual Card",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) "Grafis baterai besar + animasi ngecas di Monitor" else "Large battery gauge with charging animation in Monitor",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = showBatteryVisual,
+                        onCheckedChange = onToggleBatteryVisual,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = c.onAccent,
                             checkedTrackColor = c.accent
@@ -2719,6 +2794,44 @@ fun SettingsScreen(
                 TextButton(onClick = { confirmClearAll = false }) { Text(if (isId) "Batal" else "Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun RecordedFaultsCard(
+    faultSamples: List<HistorySample>,
+    isId: Boolean
+) {
+    val c = LocalLibreCanColors.current
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val grouped = remember(faultSamples) {
+        faultSamples.groupBy { it.faultCode }.entries.map { (code, items) ->
+            Triple(code, items.first().timestampMs, items.size)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(c.errorBg)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = if (isId) "Penjelasan Fault Tercatat" else "Recorded Fault Details",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = c.error
+        )
+        grouped.forEach { (code, firstTs, count) ->
+            val countSuffix = if (count > 1) " (${count}x)" else ""
+            Text(
+                text = "${timeFmt.format(Date(firstTs))}  ·  ${CanProtocol.faultLabel(code, isId)}$countSuffix",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.ink
+            )
+        }
     }
 }
 

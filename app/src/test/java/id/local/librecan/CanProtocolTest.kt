@@ -455,4 +455,13 @@ class CanProtocolTest {
         assertEquals(58f, days[0].peakTempC, 0.1f)
         assertEquals(1, days[0].faultCount)
     }
+
+    @Test
+    fun faultLabel_decodesKnownAndUnknownCodesBilingually() {
+        assertEquals("E1: Proteksi suhu tinggi", CanProtocol.faultLabel(1, true))
+        assertEquals("E1: Over-temperature protection", CanProtocol.faultLabel(1, false))
+        assertEquals("E2: Gangguan kipas", CanProtocol.faultLabel(2, true))
+        assertEquals("E999: Kode #999", CanProtocol.faultLabel(999, true))
+        assertEquals("E999: Code #999", CanProtocol.faultLabel(999, false))
+    }
 }

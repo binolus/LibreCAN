@@ -598,6 +598,11 @@ object CanProtocol {
 
     private val STATUS_ONLY_CODES = setOf(48, 90, 128, 129, 130, 133)
 
+    fun faultLabel(code: Int, isIndonesian: Boolean): String {
+        val pair = ERROR_CODES[code] ?: ("Kode #$code" to "Code #$code")
+        return "E$code: ${if (isIndonesian) pair.first else pair.second}"
+    }
+
     fun decodeFaults(faultBytes: ByteArray, family: CanFamily): List<FaultEntry> {
         val rules = when (family) {
             CanFamily.ZX48XX -> ZX48XX_RULES
