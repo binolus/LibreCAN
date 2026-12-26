@@ -143,6 +143,38 @@ object ElectricityCost {
 
 enum class EtaMode { AUTO_EST_SOC, MOTOR_SOC_PRECISION }
 
+data class MotorSocCalibration(
+    val startSocPercent: Int,
+    val startSessionAh: Float,
+    val deviceAddress: String,
+    val savedAtMs: Long
+)
+
+object MotorSocCalibrationPolicy {
+    const val MAX_AGE_MS = 12 * 60 * 60_000L
+    const val AH_RESET_TOLERANCE = 0.1f
+
+    fun shouldInvalidate(
+        cal: MotorSocCalibration,
+        connectedAddress: String,
+        hasFullTelemetry: Boolean,
+        currentSessionAh: Float,
+        nowMs: Long
+    ): Boolean {
+        if (nowMs - cal.savedAtMs > MAX_AGE_MS) return true
+        if (connectedAddress.isNotBlank() &&
+            cal.deviceAddress.isNotBlank() &&
+            !connectedAddress.equals(cal.deviceAddress, ignoreCase = true)
+        ) {
+            return true
+        }
+        if (hasFullTelemetry && currentSessionAh + AH_RESET_TOLERANCE < cal.startSessionAh) {
+            return true
+        }
+        return false
+    }
+}
+
 data class ChargeEtaResult(
     val minutesRemaining: Int,
     val remainingAh: Float,

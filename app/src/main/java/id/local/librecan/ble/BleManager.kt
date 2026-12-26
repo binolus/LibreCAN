@@ -68,6 +68,7 @@ data class AppUiState(
     val connectionError: String? = null,
     val deviceInfo: DeviceInfo = DeviceInfo(),
     val telemetry: ChargerTelemetry = ChargerTelemetry(),
+    val hasFullTelemetry: Boolean = false,
     val config: ConfigState = ConfigState(),
     val activeFaults: List<FaultEntry> = emptyList(),
     val readOnlyLock: Boolean = true,
@@ -159,6 +160,7 @@ class BleManager(private val context: Context) {
                 _state.update {
                     it.copy(
                         connectionState = ConnectionState.DISCONNECTED,
+                        hasFullTelemetry = false,
                         connectionError = if (status != BluetoothGatt.GATT_SUCCESS) {
                             "Disconnected (status $status)"
                         } else null
@@ -317,6 +319,7 @@ class BleManager(private val context: Context) {
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
+                hasFullTelemetry = false,
                 connectedName = device.name,
                 connectedAddress = device.address,
                 deviceAlias = alias,
@@ -432,6 +435,7 @@ class BleManager(private val context: Context) {
         _state.update {
             it.copy(
                 connectionState = ConnectionState.DISCONNECTED,
+                hasFullTelemetry = false,
                 connectedName = "",
                 connectedAddress = "",
                 deviceAlias = "",
@@ -772,6 +776,7 @@ class BleManager(private val context: Context) {
                 _state.update {
                     it.copy(
                         telemetry = t,
+                        hasFullTelemetry = true,
                         config = it.config.copy(silentEnabled = t.silentMode),
                         activeFaults = faults
                     )

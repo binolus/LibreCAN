@@ -1327,6 +1327,7 @@ fun MonitorScreen(
         var motorSocDraft by remember {
             mutableFloatStateOf((motorStartSoc ?: t.socPercent.roundToInt()).toFloat().coerceIn(5f, 95f))
         }
+        var motorSocTouched by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showEtaDialog = false },
             title = { Text(if (isId) "Estimasi Waktu Cas" else "Charge Time Estimate") },
@@ -1423,7 +1424,13 @@ fun MonitorScreen(
                                 color = c.inkSecondary
                             )
                         }
-                        Switch(checked = useMotorSoc, onCheckedChange = { useMotorSoc = it })
+                        Switch(
+                            checked = useMotorSoc,
+                            onCheckedChange = { checked ->
+                                useMotorSoc = checked
+                                motorSocTouched = true
+                            }
+                        )
                     }
                     if (useMotorSoc) {
                         StepSlider(
@@ -1434,7 +1441,10 @@ fun MonitorScreen(
                             min = 0f,
                             max = 95f,
                             step = 1f,
-                            onValueChange = { motorSocDraft = it }
+                            onValueChange = {
+                                motorSocDraft = it
+                                motorSocTouched = true
+                            }
                         )
                     }
                 }
@@ -1444,7 +1454,11 @@ fun MonitorScreen(
                     val parsedCap = capInput.toIntOrNull()?.coerceIn(0, 500) ?: 45
                     onChangeBatteryCapacityAh(parsedCap)
                     onChangeTargetSocPercent(targetDraft)
-                    onSetMotorStartSoc(if (useMotorSoc) motorSocDraft.roundToInt() else null)
+                    if (!useMotorSoc) {
+                        onSetMotorStartSoc(null)
+                    } else if (motorStartSoc == null || motorSocTouched) {
+                        onSetMotorStartSoc(motorSocDraft.roundToInt())
+                    }
                     showEtaDialog = false
                 }) { Text(if (isId) "Simpan" else "Save") }
             },

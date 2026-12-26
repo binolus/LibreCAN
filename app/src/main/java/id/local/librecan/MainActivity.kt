@@ -69,6 +69,8 @@ import androidx.core.view.WindowCompat
 import id.local.librecan.ble.BleManager
 import id.local.librecan.ble.ConnectionState
 import id.local.librecan.data.LocalHistoryCsv
+import id.local.librecan.data.MotorSocCalibration
+import id.local.librecan.data.MotorSocCalibrationPolicy
 import id.local.librecan.protocol.AppLang
 import id.local.librecan.ui.AppTabs
 import id.local.librecan.ui.BackAction
@@ -107,8 +109,48 @@ class MainActivity : ComponentActivity() {
             var tariffPerKwh by rememberSaveable { mutableIntStateOf(prefs.getInt("tariff_idr_kwh", 0)) }
             var batteryCapacityAh by rememberSaveable { mutableIntStateOf(prefs.getInt("battery_capacity_ah", 45)) }
             var targetSocPercent by rememberSaveable { mutableIntStateOf(prefs.getInt("target_soc_pct", 100)) }
-            var motorStartSoc by rememberSaveable { mutableStateOf<Int?>(null) }
-            var motorStartSessionAh by rememberSaveable { mutableStateOf(0f) }
+            var motorCalibration by remember {
+                val savedSoc = prefs.getInt("motor_cal_soc", -1)
+                val savedAh = prefs.getFloat("motor_cal_ah", 0f)
+                val savedMac = prefs.getString("motor_cal_mac", "") ?: ""
+                val savedAt = prefs.getLong("motor_cal_time_ms", 0L)
+                val loaded = if (savedSoc in 0..99 && savedAt > 0L) {
+                    val candidate = MotorSocCalibration(
+                        startSocPercent = savedSoc,
+                        startSessionAh = savedAh.coerceAtLeast(0f),
+                        deviceAddress = savedMac,
+                        savedAtMs = savedAt
+                    )
+                    if (System.currentTimeMillis() - candidate.savedAtMs <= MotorSocCalibrationPolicy.MAX_AGE_MS) {
+                        candidate
+                    } else {
+                        prefs.edit()
+                            .remove("motor_cal_soc")
+                            .remove("motor_cal_ah")
+                            .remove("motor_cal_mac")
+                            .remove("motor_cal_time_ms")
+                            .apply()
+                        null
+                    }
+                } else null
+                mutableStateOf(loaded)
+            }
+            fun updateMotorCalibration(cal: MotorSocCalibration?) {
+                motorCalibration = cal
+                prefs.edit().apply {
+                    if (cal == null) {
+                        remove("motor_cal_soc")
+                        remove("motor_cal_ah")
+                        remove("motor_cal_mac")
+                        remove("motor_cal_time_ms")
+                    } else {
+                        putInt("motor_cal_soc", cal.startSocPercent)
+                        putFloat("motor_cal_ah", cal.startSessionAh)
+                        putString("motor_cal_mac", cal.deviceAddress)
+                        putLong("motor_cal_time_ms", cal.savedAtMs)
+                    }
+                }.apply()
+            }
             var retentionDays by rememberSaveable { mutableIntStateOf(prefs.getInt("retention_days", 30)) }
             var lang by rememberSaveable {
                 mutableStateOf(if (prefs.getString("lang", "ID") == "EN") AppLang.EN else AppLang.ID)
@@ -147,21 +189,23 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.10.0" }
-                    .getOrDefault("1.10.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.11.0" }
+                    .getOrDefault("1.11.0")
             }
 
-            // Reset session-scoped motor SOC calibration on disconnect or when a new charging session resets sessionAh
-            LaunchedEffect(state.connectionState, state.connectedAddress) {
-                if (state.connectionState == ConnectionState.DISCONNECTED) {
-                    motorStartSoc = null
-                    motorStartSessionAh = 0f
-                }
-            }
-            LaunchedEffect(state.telemetry.sessionAh) {
-                if (motorStartSoc != null && state.telemetry.sessionAh + 0.1f < motorStartSessionAh) {
-                    motorStartSoc = null
-                    motorStartSessionAh = 0f
+            // Persist motor SOC calibration across BLE disconnects / app restarts.
+            // Auto-reset only on new physical session (sessionAh drop after full telemetry), different charger MAC, or >12h expiry.
+            LaunchedEffect(state.connectedAddress, state.hasFullTelemetry, state.telemetry.sessionAh) {
+                val cal = motorCalibration ?: return@LaunchedEffect
+                if (MotorSocCalibrationPolicy.shouldInvalidate(
+                        cal = cal,
+                        connectedAddress = state.connectedAddress,
+                        hasFullTelemetry = state.hasFullTelemetry,
+                        currentSessionAh = state.telemetry.sessionAh,
+                        nowMs = System.currentTimeMillis()
+                    )
+                ) {
+                    updateMotorCalibration(null)
                 }
             }
             var updateState by remember { mutableStateOf(UpdateUiState()) }
@@ -470,8 +514,8 @@ class MainActivity : ComponentActivity() {
                                     tariffPerKwh = tariffPerKwh,
                                     batteryCapacityAh = batteryCapacityAh,
                                     targetSocPercent = targetSocPercent,
-                                    motorStartSoc = motorStartSoc,
-                                    motorStartSessionAh = motorStartSessionAh,
+                                    motorStartSoc = motorCalibration?.startSocPercent,
+                                    motorStartSessionAh = motorCalibration?.startSessionAh ?: 0f,
                                     showBatteryVisual = showBatteryVisual,
                                     onChangeBatteryCapacityAh = { ah ->
                                         batteryCapacityAh = ah
@@ -482,8 +526,18 @@ class MainActivity : ComponentActivity() {
                                         prefs.edit().putInt("target_soc_pct", pct).apply()
                                     },
                                     onSetMotorStartSoc = { soc ->
-                                        motorStartSoc = soc
-                                        motorStartSessionAh = if (soc != null) state.telemetry.sessionAh else 0f
+                                        if (soc == null) {
+                                            updateMotorCalibration(null)
+                                        } else {
+                                            updateMotorCalibration(
+                                                MotorSocCalibration(
+                                                    startSocPercent = soc.coerceIn(0, 99),
+                                                    startSessionAh = state.telemetry.sessionAh.coerceAtLeast(0f),
+                                                    deviceAddress = state.connectedAddress,
+                                                    savedAtMs = System.currentTimeMillis()
+                                                )
+                                            )
+                                        }
                                     },
                                     onSetReadOnly = { bleManager.setReadOnlyLock(it) },
                                     onSetOutput = { bleManager.setPowerOutput(it) },

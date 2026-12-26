@@ -464,4 +464,81 @@ class CanProtocolTest {
         assertEquals("E999: Kode #999", CanProtocol.faultLabel(999, true))
         assertEquals("E999: Code #999", CanProtocol.faultLabel(999, false))
     }
+
+    @Test
+    fun motorSocCalibrationPolicy_survivesDisconnectAndReopenButResetsOnNewSession() {
+        val t0 = 1_766_750_000_000L
+        val cal = id.local.librecan.data.MotorSocCalibration(
+            startSocPercent = 40,
+            startSessionAh = 2.5f,
+            deviceAddress = "AA:BB:CC:DD:EE:FF",
+            savedAtMs = t0
+        )
+
+        // 1. BLE disconnected (phone walked away) -> must NOT invalidate
+        assertFalse(
+            id.local.librecan.data.MotorSocCalibrationPolicy.shouldInvalidate(
+                cal = cal,
+                connectedAddress = "",
+                hasFullTelemetry = false,
+                currentSessionAh = 0f,
+                nowMs = t0 + 15 * 60_000L
+            )
+        )
+
+        // 2. Reconnecting to same charger before first FB/FD frame (sessionAh still 0) -> must NOT invalidate
+        assertFalse(
+            id.local.librecan.data.MotorSocCalibrationPolicy.shouldInvalidate(
+                cal = cal,
+                connectedAddress = "aa:bb:cc:dd:ee:ff",
+                hasFullTelemetry = false,
+                currentSessionAh = 0f,
+                nowMs = t0 + 20 * 60_000L
+            )
+        )
+
+        // 3. Same charger with FB/FD showing continued sessionAh >= startSessionAh -> keep
+        assertFalse(
+            id.local.librecan.data.MotorSocCalibrationPolicy.shouldInvalidate(
+                cal = cal,
+                connectedAddress = "AA:BB:CC:DD:EE:FF",
+                hasFullTelemetry = true,
+                currentSessionAh = 6.22f,
+                nowMs = t0 + 25 * 60_000L
+            )
+        )
+
+        // 4. Same charger with FB/FD showing reset sessionAh (< startSessionAh - 0.1) -> invalidate
+        assertTrue(
+            id.local.librecan.data.MotorSocCalibrationPolicy.shouldInvalidate(
+                cal = cal,
+                connectedAddress = "AA:BB:CC:DD:EE:FF",
+                hasFullTelemetry = true,
+                currentSessionAh = 0.2f,
+                nowMs = t0 + 30 * 60_000L
+            )
+        )
+
+        // 5. Different charger MAC -> invalidate immediately
+        assertTrue(
+            id.local.librecan.data.MotorSocCalibrationPolicy.shouldInvalidate(
+                cal = cal,
+                connectedAddress = "11:22:33:44:55:66",
+                hasFullTelemetry = false,
+                currentSessionAh = 0f,
+                nowMs = t0 + 5 * 60_000L
+            )
+        )
+
+        // 6. Expired (> 12 hours old) -> invalidate
+        assertTrue(
+            id.local.librecan.data.MotorSocCalibrationPolicy.shouldInvalidate(
+                cal = cal,
+                connectedAddress = "",
+                hasFullTelemetry = false,
+                currentSessionAh = 0f,
+                nowMs = t0 + id.local.librecan.data.MotorSocCalibrationPolicy.MAX_AGE_MS + 1L
+            )
+        )
+    }
 }
