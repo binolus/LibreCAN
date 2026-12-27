@@ -624,6 +624,25 @@ class BleManager(private val context: Context) {
         return true
     }
 
+    fun setAutoShutdown(enabled: Boolean, delayMinutes: Int, shutdownCurrentA: Float): Boolean {
+        if (_state.value.readOnlyLock) return false
+        val m = if (enabled) delayMinutes.coerceIn(1, 600) else 0
+        val a = shutdownCurrentA.coerceIn(0f, 10f)
+        enqueueAll(CanProtocol.Commands.setDelayShutdownMinutes(m))
+        if (enabled) {
+            enqueueAll(CanProtocol.Commands.setShutdownCurrent(a))
+        }
+        _state.update {
+            it.copy(
+                config = it.config.copy(
+                    delayShutdownMin = m,
+                    shutdownCurrentA = if (enabled) a else it.config.shutdownCurrentA
+                )
+            )
+        }
+        return true
+    }
+
     fun setSilentMode(enabled: Boolean): Boolean {
         if (_state.value.readOnlyLock) return false
         enqueueAll(CanProtocol.Commands.setSilentMode(enabled))
@@ -830,6 +849,7 @@ class BleManager(private val context: Context) {
                             twoStageCurrent = decoded.twoStageCurrent,
                             softStartSec = decoded.softStartSec,
                             delayShutdownMin = decoded.delayShutdownMin,
+                            shutdownCurrentA = decoded.shutdownCurrentA,
                             fanInitialSpeed = decoded.fanInitialSpeed,
                             fanMaxSpeed = decoded.fanMaxSpeed,
                             fanTempAccel = decoded.fanTempAccel,

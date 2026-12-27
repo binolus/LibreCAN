@@ -136,6 +136,7 @@ data class ConfigState(
     val twoStageCurrent: Float = 0f,
     val softStartSec: Int = 0,
     val delayShutdownMin: Int = 0,
+    val shutdownCurrentA: Float = 0f,
     val fanInitialSpeed: Int = 0,
     val fanMaxSpeed: Int = 255,
     val fanTempAccel: Int = 0,
@@ -168,6 +169,7 @@ sealed class DecodedFrame {
         val twoStageCurrent: Float,
         val softStartSec: Int,
         val delayShutdownMin: Int,
+        val shutdownCurrentA: Float,
         val fanInitialSpeed: Int,
         val fanMaxSpeed: Int,
         val fanTempAccel: Int,
@@ -437,6 +439,7 @@ object CanProtocol {
         var twoStageV = 0f
         var twoStageA = 0f
         var delayMin = 0
+        var shutdownCurrentA = 0f
 
         if (bytes.size >= base + 32) {
             val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -476,6 +479,9 @@ object CanProtocol {
             if (bytes.size >= base + 108) {
                 delayMin = buf.getFloat(base + 104).cleanFinite().toInt().coerceAtLeast(0)
             }
+            if (bytes.size >= base + 112) {
+                shutdownCurrentA = buf.getFloat(base + 108).cleanFinite().coerceIn(0f, 10f)
+            }
         }
         return DecodedFrame.Config(
             loggedIn = loggedIn,
@@ -487,6 +493,7 @@ object CanProtocol {
             twoStageCurrent = twoStageA,
             softStartSec = softStartSec,
             delayShutdownMin = delayMin,
+            shutdownCurrentA = shutdownCurrentA,
             fanInitialSpeed = fanInitial,
             fanMaxSpeed = fanMax,
             fanTempAccel = fanTempAccel,

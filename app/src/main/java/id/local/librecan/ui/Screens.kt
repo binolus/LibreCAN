@@ -324,6 +324,7 @@ fun MonitorScreen(
     motorStartSoc: Int?,
     motorStartSessionAh: Float,
     showBatteryVisual: Boolean,
+    showFanControl: Boolean,
     onChangeBatteryCapacityAh: (Int) -> Unit,
     onChangeTargetSocPercent: (Int) -> Unit,
     onSetMotorStartSoc: (Int?) -> Unit,
@@ -334,7 +335,7 @@ fun MonitorScreen(
     onSetPowerLimit: (Float) -> Unit,
     onSetTwoStage: (Boolean, Float, Float) -> Unit,
     onSetSoftStart: (Int) -> Unit,
-    onSetDelayShutdown: (Int) -> Unit,
+    onSetAutoShutdown: (Boolean, Int, Float) -> Unit,
     onApplyFanCurve: (FanCurveDraft) -> Unit,
     onLoginPin: (String) -> Unit,
     onRefreshConfig: () -> Unit,
@@ -892,8 +893,11 @@ fun MonitorScreen(
                 )
                 HorizontalDivider(color = c.divider)
                 ActionRow(
-                    title = if (isId) "Tunda Mati" else "Delay Shutdown",
-                    value = if (cfg.delayShutdownMin > 0) "${cfg.delayShutdownMin} min" else (if (isId) "Nonaktif" else "Off"),
+                    title = if (isId) "Mati Otomatis Saat Cutoff" else "Auto-Shutdown on Cutoff",
+                    value = if (cfg.delayShutdownMin > 0) {
+                        val unit = if (isId) "mnt" else "min"
+                        "< %.1f A · %d %s".format(Locale.US, cfg.shutdownCurrentA, cfg.delayShutdownMin, unit)
+                    } else (if (isId) "Nonaktif" else "Off"),
                     enabled = !state.readOnlyLock,
                     onClick = { showDelayDialog = true }
                 )
@@ -907,8 +911,9 @@ fun MonitorScreen(
             }
         }
 
-        // Interactive Fan Curve card (replaces 6 manual number dialogs)
-        item {
+        // Interactive Fan Curve card (hidden by default; optional for modded PWM fan boards)
+        if (showFanControl) {
+            item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -962,6 +967,7 @@ fun MonitorScreen(
                     )
                 }
             }
+        }
         }
     }
 
@@ -1274,25 +1280,66 @@ fun MonitorScreen(
     }
 
     if (showDelayDialog) {
-        var minVal by remember { mutableFloatStateOf(cfg.delayShutdownMin.toFloat().coerceIn(0f, 600f)) }
+        var enabled by remember { mutableStateOf(cfg.delayShutdownMin > 0) }
+        var minVal by remember {
+            mutableFloatStateOf((if (cfg.delayShutdownMin > 0) cfg.delayShutdownMin else 1).toFloat().coerceIn(1f, 600f))
+        }
+        var cutoffA by remember {
+            mutableFloatStateOf((if (cfg.shutdownCurrentA > 0f) cfg.shutdownCurrentA else 1.0f).coerceIn(0f, 10f))
+        }
         AlertDialog(
             onDismissRequest = { showDelayDialog = false },
-            title = { Text(if (isId) "Tunda Mati" else "Delay Shutdown") },
+            title = { Text(if (isId) "Mati Otomatis Saat Cutoff" else "Auto-Shutdown on Cutoff") },
             text = {
-                StepSlider(
-                    label = if (isId) "Waktu Tunda" else "Delay Time",
-                    valueText = if (minVal.roundToInt() == 0) (if (isId) "Nonaktif" else "Off") else "${minVal.roundToInt()} min",
-                    rangeText = "0-600 min",
-                    value = minVal,
-                    min = 0f,
-                    max = 600f,
-                    step = 5f,
-                    onValueChange = { minVal = it }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (isId) {
+                            "Jalan mandiri di modul charger (tidak butuh Bluetooth HP). Output otomatis mati jika arus turun di bawah Arus Cutoff selama Waktu Tunda."
+                        } else {
+                            "Runs natively on the charger module (no phone BLE needed). Output shuts down when current stays below Cutoff Current for the Delay Time."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isId) "Aktifkan Mati Otomatis" else "Enable Auto-Shutdown",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    }
+                    StepSlider(
+                        label = if (isId) "Arus Cutoff" else "Cutoff Current",
+                        valueText = "%.1f A".format(Locale.US, cutoffA),
+                        rangeText = "0.0-10.0 A",
+                        value = cutoffA,
+                        min = 0f,
+                        max = 10f,
+                        step = 0.1f,
+                        enabled = enabled,
+                        onValueChange = { cutoffA = it }
+                    )
+                    StepSlider(
+                        label = if (isId) "Waktu Tunda" else "Delay Time",
+                        valueText = if (isId) "${minVal.roundToInt()} mnt" else "${minVal.roundToInt()} min",
+                        rangeText = if (isId) "1-600 mnt" else "1-600 min",
+                        value = minVal,
+                        min = 1f,
+                        max = 600f,
+                        step = 1f,
+                        enabled = enabled,
+                        onValueChange = { minVal = it }
+                    )
+                }
             },
             confirmButton = {
                 Button(onClick = {
-                    onSetDelayShutdown(minVal.roundToInt())
+                    onSetAutoShutdown(enabled, minVal.roundToInt(), cutoffA)
                     showDelayDialog = false
                 }) { Text(if (isId) "Simpan" else "Save") }
             },
@@ -2145,6 +2192,9 @@ fun SettingsScreen(
     darkTheme: Boolean,
     keepScreenOn: Boolean,
     showBatteryVisual: Boolean,
+    showFanControl: Boolean,
+    autoCheckUpdates: Boolean,
+    pendingUpdateTag: String?,
     lang: AppLang,
     defaultReadOnly: Boolean,
     autoReconnect: Boolean,
@@ -2157,6 +2207,8 @@ fun SettingsScreen(
     onToggleTheme: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleBatteryVisual: (Boolean) -> Unit,
+    onToggleFanControl: (Boolean) -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onToggleLang: (AppLang) -> Unit,
     onToggleDefaultReadOnly: (Boolean) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
@@ -2413,6 +2465,37 @@ fun SettingsScreen(
                         )
                     )
                 }
+                HorizontalDivider(color = c.divider)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Kontrol Kipas PWM Eksternal" else "External PWM Fan Control",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) {
+                                "Tampilkan kurva kipas & mode hening di Monitor (khusus modul dengan board kipas PWM)"
+                            } else {
+                                "Show fan curve & silent mode in Monitor (only for modded PWM fan boards)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = showFanControl,
+                        onCheckedChange = onToggleFanControl,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
+                }
             }
         }
 
@@ -2594,31 +2677,52 @@ fun SettingsScreen(
 
         item { HorizontalDivider(color = c.divider) }
 
-        // Dedicated Real-link style App Update Card + GitHub Repo Link
+        // Dedicated App Update Card + Auto-Check Toggle + GitHub Repo Link
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(c.surfaceSoft)
-                    .border(1.dp, c.divider, RoundedCornerShape(8.dp))
+                    .border(1.dp, if (pendingUpdateTag != null) c.accent else c.divider, RoundedCornerShape(8.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column {
-                    Text(
-                        text = if (isId) "Pembaruan Aplikasi" else "App Updates",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink
-                    )
-                    Text(
-                        text = "${GitHubUpdateChecker.DEFAULT_REPO}  |  v$appVersion",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Pembaruan Aplikasi" else "App Updates",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = "${GitHubUpdateChecker.DEFAULT_REPO}  |  v$appVersion",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    if (pendingUpdateTag != null) {
+                        Text(
+                            text = pendingUpdateTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.onAccent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(c.accent)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 Text(
-                    text = if (isId) {
+                    text = if (pendingUpdateTag != null) {
+                        if (isId) "Versi baru $pendingUpdateTag siap diunduh dari GitHub."
+                        else "New release $pendingUpdateTag is ready to download from GitHub."
+                    } else if (isId) {
                         "Periksa rilis terbaru, baca timeline changelog, dan pasang APK bertanda tangan langsung dari GitHub."
                     } else {
                         "Check for signed releases, inspect the changelog timeline, and install directly from GitHub."
@@ -2626,6 +2730,32 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = c.inkSecondary
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Notifikasi Pembaruan Otomatis" else "Automatic Update Alerts",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = if (isId) "Cek rilis baru saat app dibuka (maks. tiap 6 jam)" else "Check GitHub on launch (at most every 6 hours)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = autoCheckUpdates,
+                        onCheckedChange = onToggleAutoCheckUpdates,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
+                    )
+                }
                 Button(
                     onClick = onCheckUpdates,
                     shape = RoundedCornerShape(100.dp),
@@ -2634,7 +2764,13 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Text(if (isId) "Cek Pembaruan & Changelog" else "Check Updates & Changelog")
+                    Text(
+                        if (pendingUpdateTag != null) {
+                            if (isId) "Lihat & Unduh $pendingUpdateTag" else "View & Download $pendingUpdateTag"
+                        } else {
+                            if (isId) "Cek Pembaruan & Changelog" else "Check Updates & Changelog"
+                        }
+                    )
                 }
                 OutlinedButton(
                     onClick = onOpenRepo,

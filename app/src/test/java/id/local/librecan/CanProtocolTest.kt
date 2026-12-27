@@ -591,4 +591,41 @@ class CanProtocolTest {
         assertEquals(1, days.size)
         assertEquals(sessions[0].acEnergyWh, days[0].acEnergyWh, 0.1f)
     }
+
+    @Test
+    fun decodeConfig_readsShutdownCurrentAndDelayMinutes() {
+        val buf = java.nio.ByteBuffer.allocate(51 + 112).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        buf.put(0, 0xFF.toByte())
+        buf.put(1, 1.toByte())
+        buf.putFloat(51 + 104, 3.0f) // delayShutdownMin = 3 min
+        buf.putFloat(51 + 108, 1.2f) // shutdownCurrentA = 1.2 A
+        val decoded = CanProtocol.decode(buf.array()) as DecodedFrame.Config
+        assertEquals(3, decoded.delayShutdownMin)
+        assertEquals(1.2f, decoded.shutdownCurrentA, 0.01f)
+    }
+
+    @Test
+    fun morpheUpdateHelpers_categorizeBulletsAndCountNewerReleases() {
+        val blocks = id.local.librecan.ui.parseMarkdownBlocks(
+            """
+            ### Highlights
+            - **Auto-Shutdown on Cutoff**: Added native toggle.
+            - **Fix Double-Count Bug**: Fixed daily Ah accumulation.
+            - **Hide Fan Curve by Default**: Cleaner monitor screen.
+            """.trimIndent()
+        )
+        val cat = id.local.librecan.ui.categorizeBullets(blocks)
+        assertEquals(1, cat.features.size)
+        assertEquals(1, cat.fixes.size)
+        assertEquals(1, cat.optimizations.size)
+
+        val releases = listOf(
+            id.local.librecan.update.ReleaseEntry("v1.13.0", "v1.13.0", "2026-12-27", "", null, 0L),
+            id.local.librecan.update.ReleaseEntry("v1.12.0", "v1.12.0", "2026-12-26", "", null, 0L),
+            id.local.librecan.update.ReleaseEntry("v1.11.0", "v1.11.0", "2026-12-26", "", null, 0L)
+        )
+        assertEquals(1, id.local.librecan.ui.countNewerReleases(releases, "1.12.0").size)
+        assertEquals(2, id.local.librecan.ui.countNewerReleases(releases, "1.11.0").size)
+        assertEquals(0, id.local.librecan.ui.countNewerReleases(releases, "1.13.0").size)
+    }
 }

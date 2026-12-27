@@ -1,6 +1,9 @@
 package id.local.librecan
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,6 +68,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import id.local.librecan.ble.BleManager
@@ -103,6 +108,9 @@ class MainActivity : ComponentActivity() {
             var darkTheme by rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
             var keepScreenOn by rememberSaveable { mutableStateOf(prefs.getBoolean("keep_screen_on", false)) }
             var showBatteryVisual by rememberSaveable { mutableStateOf(prefs.getBoolean("show_battery_visual", true)) }
+            var showFanControl by rememberSaveable { mutableStateOf(prefs.getBoolean("show_fan_control", false)) }
+            var autoCheckUpdates by rememberSaveable { mutableStateOf(prefs.getBoolean("auto_check_updates", true)) }
+            var updateBannerDismissed by rememberSaveable { mutableStateOf(false) }
             var defaultReadOnly by rememberSaveable { mutableStateOf(prefs.getBoolean("default_readonly", true)) }
             var autoReconnect by rememberSaveable { mutableStateOf(prefs.getBoolean("auto_reconnect", false)) }
             var bgMonitor by rememberSaveable { mutableStateOf(prefs.getBoolean("bg_monitor", false)) }
@@ -189,8 +197,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.12.0" }
-                    .getOrDefault("1.12.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.13.0" }
+                    .getOrDefault("1.13.0")
             }
 
             // Persist motor SOC calibration across BLE disconnects / app restarts.
@@ -321,29 +329,85 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            fun checkForUpdates() {
-                cancelExitToast()
-                navState = navState.copy(lastExitPromptMs = null)
-                updateState = updateState.copy(
-                    visible = true,
-                    isChecking = true,
-                    error = null,
-                    installTriggered = false
+            fun postUpdateNotification(versionTag: String) {
+                if (prefs.getString("last_notified_update_tag", "") == versionTag) return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    return
+                }
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                val channel = NotificationChannel(
+                    UPDATE_CHANNEL_ID,
+                    if (lang == AppLang.ID) "Pembaruan Aplikasi" else "App Updates",
+                    NotificationManager.IMPORTANCE_DEFAULT
                 )
+                nm.createNotificationChannel(channel)
+                val openIntent = PendingIntent.getActivity(
+                    this@MainActivity,
+                    UPDATE_NOTIF_ID,
+                    Intent(this@MainActivity, MainActivity::class.java).apply {
+                        putExtra(EXTRA_OPEN_UPDATE, true)
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val notif = NotificationCompat.Builder(this@MainActivity, UPDATE_CHANNEL_ID)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(if (lang == AppLang.ID) "Pembaruan LibreCAN $versionTag tersedia" else "LibreCAN $versionTag available")
+                    .setContentText(if (lang == AppLang.ID) "Ketuk untuk melihat changelog dan unduh APK terbaru." else "Tap to view changelog and download the latest APK.")
+                    .setContentIntent(openIntent)
+                    .setAutoCancel(true)
+                    .build()
+                runCatching {
+                    nm.notify(UPDATE_NOTIF_ID, notif)
+                    prefs.edit().putString("last_notified_update_tag", versionTag).apply()
+                }
+            }
+
+            fun checkForUpdates(silent: Boolean = false) {
+                if (!silent) {
+                    cancelExitToast()
+                    navState = navState.copy(lastExitPromptMs = null)
+                    updateState = updateState.copy(
+                        visible = true,
+                        isChecking = true,
+                        error = null,
+                        installTriggered = false
+                    )
+                }
                 scope.launch {
                     val result = updateChecker.fetchReleases(GitHubUpdateChecker.DEFAULT_REPO, appVersion)
                     result.onSuccess { (info, history) ->
+                        prefs.edit().putLong("last_auto_update_check_ms", System.currentTimeMillis()).apply()
                         updateState = updateState.copy(
                             isChecking = false,
                             updateInfo = info,
                             releaseHistory = history,
                             error = null
                         )
+                        if (silent && info?.isNewer == true) {
+                            postUpdateNotification(info.versionTag)
+                        }
                     }.onFailure { err ->
-                        updateState = updateState.copy(
-                            isChecking = false,
-                            error = err.message ?: "Could not reach GitHub Releases"
-                        )
+                        if (!silent) {
+                            updateState = updateState.copy(
+                                isChecking = false,
+                                error = err.message ?: "Could not reach GitHub Releases"
+                            )
+                        }
+                    }
+                }
+            }
+
+            LaunchedEffect(autoCheckUpdates) {
+                if (intent?.getBooleanExtra(EXTRA_OPEN_UPDATE, false) == true) {
+                    intent?.removeExtra(EXTRA_OPEN_UPDATE)
+                    checkForUpdates(silent = false)
+                } else if (autoCheckUpdates) {
+                    val lastCheck = prefs.getLong("last_auto_update_check_ms", 0L)
+                    if (System.currentTimeMillis() - lastCheck >= AUTO_UPDATE_COOLDOWN_MS) {
+                        checkForUpdates(silent = true)
                     }
                 }
             }
@@ -491,6 +555,62 @@ class MainActivity : ComponentActivity() {
                                 .windowInsetsPadding(WindowInsets.navigationBars)
                         )
                     } else {
+                        val pendingUpdate = updateState.updateInfo?.takeIf { it.isNewer }
+                        if (pendingUpdate != null && !updateBannerDismissed) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(c.accentTint)
+                                    .clickable {
+                                        if (updateState.releaseHistory.isNotEmpty()) {
+                                            updateState = updateState.copy(visible = true, error = null)
+                                        } else {
+                                            checkForUpdates(silent = false)
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(c.accent)
+                                )
+                                Text(
+                                    text = if (lang == AppLang.ID) {
+                                        "Pembaruan ${pendingUpdate.versionTag} tersedia"
+                                    } else {
+                                        "Update ${pendingUpdate.versionTag} available"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.ink,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (lang == AppLang.ID) "Unduh" else "Update",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.onAccent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(100.dp))
+                                        .background(c.accent)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = "×",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = c.inkSecondary,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { updateBannerDismissed = true }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            HorizontalDivider(color = c.divider, thickness = 1.dp)
+                        }
                         Box(modifier = Modifier.weight(1f)) {
                             when (currentTab) {
                                 0 -> ScannerScreen(
@@ -517,6 +637,7 @@ class MainActivity : ComponentActivity() {
                                     motorStartSoc = motorCalibration?.startSocPercent,
                                     motorStartSessionAh = motorCalibration?.startSessionAh ?: 0f,
                                     showBatteryVisual = showBatteryVisual,
+                                    showFanControl = showFanControl,
                                     onChangeBatteryCapacityAh = { ah ->
                                         batteryCapacityAh = ah
                                         prefs.edit().putInt("battery_capacity_ah", ah).apply()
@@ -551,7 +672,7 @@ class MainActivity : ComponentActivity() {
                                     onSetPowerLimit = { bleManager.setPowerLimit(it) },
                                     onSetTwoStage = { en, v, a -> bleManager.setTwoStage(en, v, a) },
                                     onSetSoftStart = { bleManager.setSoftStart(it) },
-                                    onSetDelayShutdown = { bleManager.setDelayShutdown(it) },
+                                    onSetAutoShutdown = { en, min, amps -> bleManager.setAutoShutdown(en, min, amps) },
                                     onApplyFanCurve = { bleManager.applyFanCurve(it) },
                                     onLoginPin = { bleManager.loginDevice(it) },
                                     onRefreshConfig = { bleManager.pollConfig() },
@@ -591,6 +712,9 @@ class MainActivity : ComponentActivity() {
                                     darkTheme = darkTheme,
                                     keepScreenOn = keepScreenOn,
                                     showBatteryVisual = showBatteryVisual,
+                                    showFanControl = showFanControl,
+                                    autoCheckUpdates = autoCheckUpdates,
+                                    pendingUpdateTag = updateState.updateInfo?.takeIf { it.isNewer }?.versionTag,
                                     lang = lang,
                                     defaultReadOnly = defaultReadOnly,
                                     autoReconnect = autoReconnect,
@@ -611,6 +735,14 @@ class MainActivity : ComponentActivity() {
                                     onToggleBatteryVisual = { enabled ->
                                         showBatteryVisual = enabled
                                         prefs.edit().putBoolean("show_battery_visual", enabled).apply()
+                                    },
+                                    onToggleFanControl = { enabled ->
+                                        showFanControl = enabled
+                                        prefs.edit().putBoolean("show_fan_control", enabled).apply()
+                                    },
+                                    onToggleAutoCheckUpdates = { enabled ->
+                                        autoCheckUpdates = enabled
+                                        prefs.edit().putBoolean("auto_check_updates", enabled).apply()
                                     },
                                     onToggleLang = { chosen ->
                                         lang = chosen
@@ -653,6 +785,7 @@ class MainActivity : ComponentActivity() {
                             currentTab = currentTab,
                             lang = lang,
                             hasHardFault = state.activeFaults.any { !it.isStatusOnly },
+                            hasUpdateAvailable = updateState.updateInfo?.isNewer == true,
                             onSelect = { navigateToTab(it) },
                             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                         )
@@ -684,6 +817,13 @@ class MainActivity : ComponentActivity() {
         }
         super.onDestroy()
     }
+
+    companion object {
+        private const val UPDATE_CHANNEL_ID = "librecan_updates"
+        private const val UPDATE_NOTIF_ID = 1004
+        private const val EXTRA_OPEN_UPDATE = "open_update_screen"
+        private const val AUTO_UPDATE_COOLDOWN_MS = 6 * 60 * 60_000L
+    }
 }
 
 @Composable
@@ -691,6 +831,7 @@ private fun BottomTabBar(
     currentTab: Int,
     lang: AppLang,
     hasHardFault: Boolean,
+    hasUpdateAvailable: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -802,6 +943,15 @@ private fun BottomTabBar(
                                     .size(7.dp)
                                     .clip(CircleShape)
                                     .background(c.error)
+                            )
+                        }
+                        if (idx == 3 && hasUpdateAvailable) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(c.accent)
                             )
                         }
                     }
