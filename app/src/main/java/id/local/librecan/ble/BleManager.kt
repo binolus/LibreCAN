@@ -24,11 +24,16 @@ import id.local.librecan.data.LocalHistoryCsv
 import id.local.librecan.data.TelemetryDb
 import id.local.librecan.protocol.BleUuids
 import id.local.librecan.protocol.CanProtocol
+import id.local.librecan.protocol.ChargerLimits
+import id.local.librecan.protocol.ChargerProtocolType
 import id.local.librecan.protocol.ChargerTelemetry
 import id.local.librecan.protocol.ConfigState
 import id.local.librecan.protocol.DecodedFrame
 import id.local.librecan.protocol.DeviceInfo
 import id.local.librecan.protocol.FaultEntry
+import id.local.librecan.protocol.HwcdqFrame
+import id.local.librecan.protocol.HwcdqFrameAccumulator
+import id.local.librecan.protocol.HwcdqProtocol
 import id.local.librecan.protocol.PresetSlot
 import id.local.librecan.ui.FanCurveDraft
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +44,8 @@ import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class RawFrameRecord(
     val timestampMs: Long,
@@ -51,7 +58,8 @@ data class ScannedDevice(
     val address: String,
     val rssi: Int,
     val lastSeenMs: Long,
-    val supported: Boolean
+    val supported: Boolean,
+    val protocolType: ChargerProtocolType? = null
 )
 
 enum class ConnectionState { DISCONNECTED, CONNECTING, READY }
@@ -61,11 +69,13 @@ data class AppUiState(
     val scanError: String? = null,
     val devices: List<ScannedDevice> = emptyList(),
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+    val protocolType: ChargerProtocolType = ChargerProtocolType.CAN_CONTROL,
     val connectedName: String = "",
     val connectedAddress: String = "",
     val deviceAlias: String = "",
     val presetLabels: Map<Int, String> = emptyMap(),
     val connectionError: String? = null,
+    val hwcdqPasswordError: Boolean = false,
     val deviceInfo: DeviceInfo = DeviceInfo(),
     val telemetry: ChargerTelemetry = ChargerTelemetry(),
     val hasFullTelemetry: Boolean = false,
@@ -111,7 +121,17 @@ class BleManager(private val context: Context) {
 
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
-    private val txQueue = ArrayDeque<ByteArray>()
+    private var activeProtocol: ChargerProtocolType = ChargerProtocolType.CAN_CONTROL
+    private var negotiatedMtu: Int = 23
+    private var writeWithoutResponse: Boolean = false
+    private val hwcdqAccumulator = HwcdqFrameAccumulator()
+    private var hwcdqAuthOk = false
+    private var hwcdqPollingActive = false
+    private var pendingHwcdqMd5: String? = null
+    private var hwcdqTargetVoltage: Float = 84f
+
+    private data class TxItem(val bytes: ByteArray, val delayAfterMs: Long)
+    private val txQueue = ArrayDeque<TxItem>()
     private var txRunning = false
     private var lastSampleMs = 0L
 
@@ -121,15 +141,27 @@ class BleManager(private val context: Context) {
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
-            val name = result.scanRecord?.deviceName ?: device.name ?: return
-            if (name.isBlank()) return
-            val supported = CanProtocol.isSupportedDeviceName(name)
+            val rawName = result.scanRecord?.deviceName ?: device.name ?: ""
+            val mfgData = result.scanRecord?.getManufacturerSpecificData(HwcdqProtocol.MANUFACTURER_ID)
+            val isHwcdqMfg = HwcdqProtocol.isHwcdqManufacturerPayload(mfgData, includesCompanyId = false)
+
+            val proto: ChargerProtocolType? = when {
+                CanProtocol.isSupportedDeviceName(rawName) -> ChargerProtocolType.CAN_CONTROL
+                HwcdqProtocol.isSupportedDeviceName(rawName) || isHwcdqMfg -> ChargerProtocolType.HWCDQ
+                else -> null
+            }
+
+            val name = rawName.ifBlank {
+                if (isHwcdqMfg) "HWCDQ-${device.address.takeLast(5)}" else return
+            }
+
             deviceMap[device.address] = ScannedDevice(
                 name = name,
                 address = device.address,
                 rssi = result.rssi,
                 lastSeenMs = System.currentTimeMillis(),
-                supported = supported
+                supported = proto != null,
+                protocolType = proto
             )
             publishDevices()
         }
@@ -171,6 +203,9 @@ class BleManager(private val context: Context) {
 
         @SuppressLint("MissingPermission")
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) {
+                negotiatedMtu = mtu
+            }
             log("MTU=$mtu (status=$status), discovering services")
             gatt.discoverServices()
         }
@@ -187,31 +222,66 @@ class BleManager(private val context: Context) {
                 cleanupGatt()
                 return
             }
-            val service = gatt.getService(BleUuids.SERVICE_FULL)
+
+            val canService = gatt.getService(BleUuids.SERVICE_FULL)
                 ?: gatt.getService(BleUuids.SERVICE_SHORT)
-            if (service == null) {
+            val hwcdqService = gatt.getService(BleUuids.HWCDQ_SERVICE)
+
+            val wr: BluetoothGattCharacteristic?
+            val rd: BluetoothGattCharacteristic?
+            val detectedProto: ChargerProtocolType
+
+            if (canService != null) {
+                detectedProto = ChargerProtocolType.CAN_CONTROL
+                wr = canService.getCharacteristic(BleUuids.WRITE_CHAR)
+                rd = canService.getCharacteristic(BleUuids.NOTIFY_CHAR)
+            } else if (hwcdqService != null) {
+                detectedProto = ChargerProtocolType.HWCDQ
+                wr = hwcdqService.getCharacteristic(BleUuids.HWCDQ_WRITE_CHAR)
+                rd = hwcdqService.getCharacteristic(BleUuids.HWCDQ_NOTIFY_CHAR)
+            } else {
                 _state.update {
                     it.copy(
                         connectionState = ConnectionState.DISCONNECTED,
-                        connectionError = "Service 0xFFF0 not found"
+                        connectionError = "Service 0xFFF0 / 0xFFE1 not found"
                     )
                 }
                 cleanupGatt()
                 return
             }
-            val wr = service.getCharacteristic(BleUuids.WRITE_CHAR)
-            val rd = service.getCharacteristic(BleUuids.NOTIFY_CHAR)
+
             if (wr == null || rd == null) {
                 _state.update {
                     it.copy(
                         connectionState = ConnectionState.DISCONNECTED,
-                        connectionError = "Characteristics FFF1/FFF2 not found"
+                        connectionError = if (detectedProto == ChargerProtocolType.HWCDQ) {
+                            "Characteristics FFE2/FFE3 not found"
+                        } else {
+                            "Characteristics FFF1/FFF2 not found"
+                        }
                     )
                 }
                 cleanupGatt()
                 return
             }
+
+            activeProtocol = detectedProto
             writeChar = wr
+            writeWithoutResponse = detectedProto == ChargerProtocolType.HWCDQ &&
+                (wr.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+            appPrefs.edit().putString("last_device_protocol", detectedProto.name).apply()
+            _state.update { st ->
+                val hwPresets = if (detectedProto == ChargerProtocolType.HWCDQ) {
+                    loadLocalHwcdqPresets(st.connectedAddress, st.config.limits)
+                } else {
+                    st.config.presets
+                }
+                st.copy(
+                    protocolType = detectedProto,
+                    config = st.config.copy(presets = hwPresets)
+                )
+            }
+
             gatt.setCharacteristicNotification(rd, true)
             val descriptor = rd.getDescriptor(BleUuids.CCCD)
             if (descriptor != null) {
@@ -257,10 +327,28 @@ class BleManager(private val context: Context) {
 
     private fun onReadyHandshake() {
         autoLoginSent = false
-        _state.update { it.copy(connectionState = ConnectionState.READY, connectionError = null) }
-        log("BLE ready, sending A0EE + EE")
-        enqueueHex(CanProtocol.Commands.HANDSHAKE_AUTH)
-        enqueueHex(CanProtocol.Commands.QUERY_INFO)
+        hwcdqAccumulator.clear()
+        hwcdqAuthOk = false
+        pendingHwcdqMd5 = null
+        _state.update {
+            it.copy(
+                connectionState = ConnectionState.READY,
+                connectionError = null,
+                hwcdqPasswordError = false
+            )
+        }
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            val macKey = hwcdqPasswordKey(_state.value.connectedAddress)
+            val savedMd5 = pinPrefs.getString(macKey, HwcdqProtocol.DEFAULT_EMPTY_PASSWORD_MD5)
+                ?.takeIf { it.isNotBlank() }
+                ?: HwcdqProtocol.DEFAULT_EMPTY_PASSWORD_MD5
+            log("HWCDQ BLE ready, sending check_pass")
+            enqueueHwcdqFrame(HwcdqProtocol.buildCheckPassMd5(savedMd5))
+        } else {
+            log("BLE ready, sending A0EE + EE")
+            enqueueHex(CanProtocol.Commands.HANDSHAKE_AUTH)
+            enqueueHex(CanProtocol.Commands.QUERY_INFO)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -316,15 +404,23 @@ class BleManager(private val context: Context) {
             .apply()
         val alias = getDeviceAlias(device.address)
         val presetsMap = loadPresetLabels(device.address)
+        val initialProto = device.protocolType ?: ChargerProtocolType.CAN_CONTROL
+        activeProtocol = initialProto
+        negotiatedMtu = 23
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
+                protocolType = initialProto,
                 hasFullTelemetry = false,
                 connectedName = device.name,
                 connectedAddress = device.address,
                 deviceAlias = alias,
                 presetLabels = presetsMap,
                 connectionError = null,
+                hwcdqPasswordError = false,
+                deviceInfo = DeviceInfo(),
+                telemetry = ChargerTelemetry(),
+                config = ConfigState(),
                 history = emptyList(),
                 activeFaults = emptyList(),
                 readOnlyLock = defaultLocked
@@ -337,6 +433,31 @@ class BleManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
+    fun connectManual(rawInput: String): Boolean {
+        val parsed = HwcdqProtocol.parseManualConnectInput(rawInput) ?: return false
+        val bt = adapter
+        if (bt == null || !bt.isEnabled) {
+            _state.update { it.copy(connectionError = "Bluetooth off") }
+            return false
+        }
+        val label = when (parsed.protocolHint) {
+            ChargerProtocolType.HWCDQ -> "HWCDQ-${parsed.macAddress.takeLast(5)}"
+            else -> parsed.macAddress
+        }
+        connect(
+            ScannedDevice(
+                name = label,
+                address = parsed.macAddress,
+                rssi = 0,
+                lastSeenMs = System.currentTimeMillis(),
+                supported = true,
+                protocolType = parsed.protocolHint
+            )
+        )
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
     fun tryAutoReconnect(): Boolean {
         if (userManuallyDisconnected) return false
         if (!appPrefs.getBoolean("auto_reconnect", false)) return false
@@ -345,13 +466,16 @@ class BleManager(private val context: Context) {
         if (!bt.isEnabled) return false
         val mac = appPrefs.getString("last_device_mac", null)?.takeIf { it.isNotBlank() } ?: return false
         val name = appPrefs.getString("last_device_name", mac) ?: mac
+        val protoName = appPrefs.getString("last_device_protocol", null)
+        val proto = protoName?.let { runCatching { ChargerProtocolType.valueOf(it) }.getOrNull() }
         connect(
             ScannedDevice(
                 name = name,
                 address = mac,
                 rssi = 0,
                 lastSeenMs = System.currentTimeMillis(),
-                supported = true
+                supported = true,
+                protocolType = proto
             )
         )
         return true
@@ -416,8 +540,8 @@ class BleManager(private val context: Context) {
         val sb = StringBuilder()
         sb.appendLine("LibreCAN Diagnostics (Offline, No PIN/GPS)")
         sb.appendLine("App: v$appVersion | Android API ${Build.VERSION.SDK_INT} (${Build.MANUFACTURER} ${Build.MODEL})")
-        sb.appendLine("State: ${st.connectionState} | Device: ${st.connectedName.ifBlank { "-" }}")
-        sb.appendLine("Family: ${st.deviceInfo.canFamily.label} (code=${st.deviceInfo.canType}) | FW: ${"%.2f".format(Locale.US, st.deviceInfo.fwVersion)}")
+        sb.appendLine("State: ${st.connectionState} | Protocol: ${st.protocolType.displayLabel} | Device: ${st.connectedName.ifBlank { "-" }}")
+        sb.appendLine("Family: ${if (st.protocolType == ChargerProtocolType.HWCDQ) "HWCDQ" else "${st.deviceInfo.canFamily.label} (code=${st.deviceInfo.canType})"} | FW: ${st.deviceInfo.displayFw}")
         sb.appendLine("Limits: ${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)}V | ${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)}A | ${limits.maxPowerW.toInt()}W")
         sb.appendLine("Recent RX Frames (${rawFrames.size}):")
         synchronized(rawFrames) {
@@ -447,9 +571,15 @@ class BleManager(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun cleanupGatt() {
+        stopHwcdqPolling()
+        hwcdqAccumulator.clear()
+        hwcdqAuthOk = false
+        pendingHwcdqMd5 = null
+        mainHandler.removeCallbacks(txPump)
         txQueue.clear()
         txRunning = false
         writeChar = null
+        writeWithoutResponse = false
         try {
             gatt?.disconnect()
             gatt?.close()
@@ -550,6 +680,17 @@ class BleManager(private val context: Context) {
     // --- Outgoing control actions (blocked when Read-Only Lock is active) ---
 
     fun loginDevice(pin: String) {
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            val md5 = if (pin.isBlank()) {
+                HwcdqProtocol.DEFAULT_EMPTY_PASSWORD_MD5
+            } else {
+                HwcdqProtocol.md5Uppercase(pin)
+            }
+            pendingHwcdqMd5 = md5
+            _state.update { it.copy(hwcdqPasswordError = false) }
+            enqueueHwcdqFrame(HwcdqProtocol.buildCheckPassMd5(md5))
+            return
+        }
         val clean = pin.trim()
         if (clean.isEmpty()) return
         val devId = _state.value.deviceInfo.deviceId.uppercase()
@@ -564,6 +705,11 @@ class BleManager(private val context: Context) {
 
     fun setPowerOutput(enable: Boolean): Boolean {
         if (_state.value.readOnlyLock) return false
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            enqueueHwcdqFrame(HwcdqProtocol.buildSetOutput(enable))
+            enqueueHwcdqFrame(HwcdqProtocol.buildGetValues())
+            return true
+        }
         enqueueAll(CanProtocol.Commands.setPowerOutput(enable))
         return true
     }
@@ -574,6 +720,23 @@ class BleManager(private val context: Context) {
         val v = voltage.coerceIn(limits.minVoltage, limits.maxVoltage)
         val a = current.coerceIn(limits.minCurrent, limits.maxCurrent)
         val s = slot.coerceIn(1, 4)
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            hwcdqTargetVoltage = v
+            enqueueHwcdqFrame(HwcdqProtocol.buildSetVoltage(v))
+            enqueueHwcdqFrame(HwcdqProtocol.buildSetCurrent(a))
+            enqueueHwcdqFrame(HwcdqProtocol.buildGetConfig())
+            val updated = _state.value.config.presets.map {
+                if (it.index == s) PresetSlot(s, v, a) else it
+            }
+            saveLocalHwcdqPresets(_state.value.connectedAddress, updated)
+            _state.update { st ->
+                st.copy(
+                    config = st.config.copy(activeSlot = s, presets = updated),
+                    lastLog = "Sent HWCDQ V=${"%.2f".format(Locale.US, v)}V / I=${"%.2f".format(Locale.US, a)}A"
+                )
+            }
+            return true
+        }
         enqueueAll(CanProtocol.Commands.setVoltageCurrent(s, v, a))
         // Immediately reflect active selection and re-poll config from charger
         _state.update { st ->
@@ -591,6 +754,12 @@ class BleManager(private val context: Context) {
     fun setPowerLimit(watts: Float): Boolean {
         if (_state.value.readOnlyLock) return false
         val clamped = watts.coerceIn(300f, _state.value.config.limits.maxPowerW)
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            enqueueHwcdqFrame(HwcdqProtocol.buildSetPowerLimit(clamped.roundToInt()))
+            enqueueHwcdqFrame(HwcdqProtocol.buildGetConfig())
+            _state.update { it.copy(powerLimitW = clamped) }
+            return true
+        }
         enqueueAll(CanProtocol.Commands.setPowerLimit(clamped))
         _state.update { it.copy(powerLimitW = clamped) }
         return true
@@ -601,15 +770,46 @@ class BleManager(private val context: Context) {
         val limits = _state.value.config.limits
         val v = if (enabled) voltage.coerceIn(limits.minVoltage, limits.maxVoltage) else 0f
         val a = if (enabled) current.coerceIn(limits.minCurrent, limits.maxCurrent) else 0f
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            if (enabled) {
+                enqueueHwcdqFrame(HwcdqProtocol.buildSetTwoStageVoltage(v))
+                enqueueHwcdqFrame(HwcdqProtocol.buildSetTwoStageCurrent(a))
+            }
+            enqueueHwcdqFrame(HwcdqProtocol.buildSetTwoStageEnable(enabled))
+            enqueueHwcdqFrame(HwcdqProtocol.buildGetConfig())
+            _state.update {
+                it.copy(
+                    config = it.config.copy(
+                        twoStageEnabled = enabled,
+                        twoStageVoltage = if (enabled) v else it.config.twoStageVoltage,
+                        twoStageCurrent = if (enabled) a else it.config.twoStageCurrent
+                    )
+                )
+            }
+            return true
+        }
         enqueueAll(CanProtocol.Commands.setTwoStage(v, a))
         _state.update {
-            it.copy(config = it.config.copy(twoStageVoltage = v, twoStageCurrent = a))
+            it.copy(
+                config = it.config.copy(
+                    twoStageEnabled = enabled,
+                    twoStageVoltage = v,
+                    twoStageCurrent = a
+                )
+            )
         }
         return true
     }
 
     fun setSoftStart(seconds: Int): Boolean {
         if (_state.value.readOnlyLock) return false
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            val clamped = seconds.coerceIn(0, 60)
+            enqueueHwcdqFrame(HwcdqProtocol.buildSetSoftStart(clamped))
+            enqueueHwcdqFrame(HwcdqProtocol.buildGetConfig())
+            _state.update { it.copy(config = it.config.copy(softStartSec = clamped)) }
+            return true
+        }
         val clamped = if (seconds <= 0) 0 else seconds.coerceIn(5, 20)
         enqueueAll(CanProtocol.Commands.setSoftStartSeconds(clamped))
         _state.update { it.copy(config = it.config.copy(softStartSec = clamped)) }
@@ -618,16 +818,33 @@ class BleManager(private val context: Context) {
 
     fun setDelayShutdown(minutes: Int): Boolean {
         if (_state.value.readOnlyLock) return false
+        if (activeProtocol == ChargerProtocolType.HWCDQ) return false
         val m = minutes.coerceIn(0, 600)
         enqueueAll(CanProtocol.Commands.setDelayShutdownMinutes(m))
-        _state.update { it.copy(config = it.config.copy(delayShutdownMin = m)) }
+        _state.update { it.copy(config = it.config.copy(delayShutdownMin = m, autoStopEnabled = m > 0)) }
         return true
     }
 
     fun setAutoShutdown(enabled: Boolean, delayMinutes: Int, shutdownCurrentA: Float): Boolean {
         if (_state.value.readOnlyLock) return false
-        val m = if (enabled) delayMinutes.coerceIn(1, 600) else 0
         val a = shutdownCurrentA.coerceIn(0f, 10f)
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            if (enabled) {
+                enqueueHwcdqFrame(HwcdqProtocol.buildSetStopCurrent(a))
+            }
+            enqueueHwcdqFrame(HwcdqProtocol.buildSetAutoStop(enabled))
+            enqueueHwcdqFrame(HwcdqProtocol.buildGetConfig())
+            _state.update {
+                it.copy(
+                    config = it.config.copy(
+                        autoStopEnabled = enabled,
+                        shutdownCurrentA = if (enabled) a else it.config.shutdownCurrentA
+                    )
+                )
+            }
+            return true
+        }
+        val m = if (enabled) delayMinutes.coerceIn(1, 600) else 0
         enqueueAll(CanProtocol.Commands.setDelayShutdownMinutes(m))
         if (enabled) {
             enqueueAll(CanProtocol.Commands.setShutdownCurrent(a))
@@ -635,11 +852,20 @@ class BleManager(private val context: Context) {
         _state.update {
             it.copy(
                 config = it.config.copy(
+                    autoStopEnabled = enabled,
                     delayShutdownMin = m,
                     shutdownCurrentA = if (enabled) a else it.config.shutdownCurrentA
                 )
             )
         }
+        return true
+    }
+
+    fun resetSessionStats(): Boolean {
+        if (_state.value.readOnlyLock) return false
+        if (activeProtocol != ChargerProtocolType.HWCDQ) return false
+        enqueueHwcdqFrame(HwcdqProtocol.buildClearStatistics())
+        enqueueHwcdqFrame(HwcdqProtocol.buildGetValues())
         return true
     }
 
@@ -699,16 +925,28 @@ class BleManager(private val context: Context) {
     }
 
     fun pollConfig() {
-        if (_state.value.connectionState == ConnectionState.READY) {
-            enqueueHex(CanProtocol.Commands.POLL_PRESETS_1_2)
-            enqueueHex(CanProtocol.Commands.POLL_PRESETS_3_4)
-            enqueueHex(CanProtocol.Commands.POLL_TWO_STAGE)
-            enqueueHex(CanProtocol.Commands.POLL_FAN)
-            enqueueHex(CanProtocol.Commands.POLL_SOFT_START)
+        if (_state.value.connectionState != ConnectionState.READY) return
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            if (hwcdqAuthOk) {
+                enqueueHwcdqFrame(HwcdqProtocol.buildGetConfig())
+                enqueueHwcdqFrame(HwcdqProtocol.buildGetValues())
+            } else {
+                val macKey = hwcdqPasswordKey(_state.value.connectedAddress)
+                val savedMd5 = pinPrefs.getString(macKey, HwcdqProtocol.DEFAULT_EMPTY_PASSWORD_MD5)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: HwcdqProtocol.DEFAULT_EMPTY_PASSWORD_MD5
+                enqueueHwcdqFrame(HwcdqProtocol.buildCheckPassMd5(savedMd5))
+            }
+            return
         }
+        enqueueHex(CanProtocol.Commands.POLL_PRESETS_1_2)
+        enqueueHex(CanProtocol.Commands.POLL_PRESETS_3_4)
+        enqueueHex(CanProtocol.Commands.POLL_TWO_STAGE)
+        enqueueHex(CanProtocol.Commands.POLL_FAN)
+        enqueueHex(CanProtocol.Commands.POLL_SOFT_START)
     }
 
-    // --- 100ms spaced TX queue (matches hardware UART/BLE pacing) ---
+    // --- Spaced TX queue (100ms for CAN-Control, MTU-chunked 35ms/120ms for HWCDQ) ---
 
     private fun enqueueAll(cmds: List<String>) {
         cmds.forEach { enqueueHex(it) }
@@ -720,7 +958,23 @@ class BleManager(private val context: Context) {
         } catch (_: Exception) {
             return
         }
-        txQueue.addLast(bytes)
+        enqueueTxItem(TxItem(bytes, 100L))
+    }
+
+    private fun enqueueHwcdqFrame(frame: ByteArray) {
+        val maxChunk = (negotiatedMtu - 3).coerceAtLeast(20)
+        var offset = 0
+        while (offset < frame.size) {
+            val end = (offset + maxChunk).coerceAtMost(frame.size)
+            val chunk = frame.copyOfRange(offset, end)
+            val isLast = end >= frame.size
+            enqueueTxItem(TxItem(chunk, if (isLast) 120L else 35L))
+            offset = end
+        }
+    }
+
+    private fun enqueueTxItem(item: TxItem) {
+        txQueue.addLast(item)
         if (!txRunning) {
             txRunning = true
             mainHandler.post(txPump)
@@ -738,17 +992,81 @@ class BleManager(private val context: Context) {
             val g = gatt
             val ch = writeChar
             if (g != null && ch != null) {
+                val writeType = if (writeWithoutResponse) {
+                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                } else {
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    g.writeCharacteristic(ch, next, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+                    g.writeCharacteristic(ch, next.bytes, writeType)
                 } else {
                     @Suppress("DEPRECATION")
-                    ch.value = next
+                    ch.writeType = writeType
+                    @Suppress("DEPRECATION")
+                    ch.value = next.bytes
                     @Suppress("DEPRECATION")
                     g.writeCharacteristic(ch)
                 }
             }
-            mainHandler.postDelayed(this, 100L)
+            mainHandler.postDelayed(this, next.delayAfterMs)
         }
+    }
+
+    private val hwcdqPollRunnable = object : Runnable {
+        override fun run() {
+            if (!hwcdqPollingActive || activeProtocol != ChargerProtocolType.HWCDQ) return
+            if (hwcdqAuthOk && _state.value.connectionState == ConnectionState.READY && txQueue.isEmpty()) {
+                enqueueHwcdqFrame(HwcdqProtocol.buildGetValues())
+            }
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun startHwcdqPolling() {
+        if (hwcdqPollingActive) return
+        hwcdqPollingActive = true
+        mainHandler.postDelayed(hwcdqPollRunnable, 1000L)
+    }
+
+    private fun stopHwcdqPolling() {
+        hwcdqPollingActive = false
+        mainHandler.removeCallbacks(hwcdqPollRunnable)
+    }
+
+    private fun hwcdqPasswordKey(address: String): String =
+        "hwcdq_${address.uppercase(Locale.US)}"
+
+    private fun loadLocalHwcdqPresets(address: String, limits: ChargerLimits): List<PresetSlot> {
+        val norm = address.uppercase(Locale.US)
+        val defaults = listOf(
+            PresetSlot(1, (limits.maxVoltage - 6f).coerceIn(limits.minVoltage, limits.maxVoltage), (limits.maxCurrent * 0.35f).coerceIn(limits.minCurrent, limits.maxCurrent)),
+            PresetSlot(2, (limits.maxVoltage - 6f).coerceIn(limits.minVoltage, limits.maxVoltage), (limits.maxCurrent * 0.55f).coerceIn(limits.minCurrent, limits.maxCurrent)),
+            PresetSlot(3, (limits.maxVoltage - 6f).coerceIn(limits.minVoltage, limits.maxVoltage), (limits.maxCurrent * 0.80f).coerceIn(limits.minCurrent, limits.maxCurrent)),
+            PresetSlot(4, (limits.maxVoltage - 6f).coerceIn(limits.minVoltage, limits.maxVoltage), limits.maxCurrent)
+        )
+        if (norm.isBlank()) return defaults
+        return defaults.map { def ->
+            val v = labelPrefs.getFloat("hwcdq_p_${norm}_${def.index}_v", -1f)
+            val a = labelPrefs.getFloat("hwcdq_p_${norm}_${def.index}_a", -1f)
+            if (v > 0f && a > 0f) {
+                PresetSlot(
+                    index = def.index,
+                    voltage = v.coerceIn(limits.minVoltage, limits.maxVoltage),
+                    current = a.coerceIn(limits.minCurrent, limits.maxCurrent)
+                )
+            } else def
+        }
+    }
+
+    private fun saveLocalHwcdqPresets(address: String, presets: List<PresetSlot>) {
+        val norm = address.uppercase(Locale.US)
+        if (norm.isBlank()) return
+        labelPrefs.edit().apply {
+            presets.forEach { slot ->
+                putFloat("hwcdq_p_${norm}_${slot.index}_v", slot.voltage)
+                putFloat("hwcdq_p_${norm}_${slot.index}_a", slot.current)
+            }
+        }.apply()
     }
 
     private fun recordRawFrame(bytes: ByteArray) {
@@ -770,6 +1088,10 @@ class BleManager(private val context: Context) {
 
     private fun handleIncoming(bytes: ByteArray) {
         recordRawFrame(bytes)
+        if (activeProtocol == ChargerProtocolType.HWCDQ) {
+            handleHwcdqIncoming(bytes)
+            return
+        }
         when (val decoded = CanProtocol.decode(bytes)) {
             is DecodedFrame.Fast -> {
                 _state.update { st ->
@@ -845,9 +1167,11 @@ class BleManager(private val context: Context) {
                             activeSlot = if (decoded.activeSlot in 1..4) decoded.activeSlot else st.config.activeSlot,
                             presets = if (decoded.presets.isNotEmpty()) decoded.presets else st.config.presets,
                             limits = newLimits,
+                            twoStageEnabled = decoded.twoStageCurrent > 0f || decoded.twoStageVoltage > 0f,
                             twoStageVoltage = decoded.twoStageVoltage,
                             twoStageCurrent = decoded.twoStageCurrent,
                             softStartSec = decoded.softStartSec,
+                            autoStopEnabled = decoded.delayShutdownMin > 0,
                             delayShutdownMin = decoded.delayShutdownMin,
                             shutdownCurrentA = decoded.shutdownCurrentA,
                             fanInitialSpeed = decoded.fanInitialSpeed,
@@ -864,6 +1188,148 @@ class BleManager(private val context: Context) {
             }
 
             is DecodedFrame.Unknown -> Unit
+        }
+    }
+
+    private fun handleHwcdqIncoming(chunk: ByteArray) {
+        val frames = hwcdqAccumulator.append(chunk)
+        for (frame in frames) {
+            processHwcdqFrame(frame)
+        }
+    }
+
+    private fun processHwcdqFrame(frame: HwcdqFrame) {
+        when (frame.cmd) {
+            HwcdqProtocol.Cmd.CHECK_PASS -> {
+                val ok = HwcdqProtocol.decodeBoolResponse(frame.payload)
+                if (ok) {
+                    hwcdqAuthOk = true
+                    val toSave = pendingHwcdqMd5
+                    if (toSave != null && _state.value.connectedAddress.isNotBlank()) {
+                        pinPrefs.edit().putString(hwcdqPasswordKey(_state.value.connectedAddress), toSave).apply()
+                    }
+                    pendingHwcdqMd5 = null
+                    _state.update { st ->
+                        st.copy(
+                            hwcdqPasswordError = false,
+                            config = st.config.copy(loggedIn = true)
+                        )
+                    }
+                    enqueueHwcdqFrame(HwcdqProtocol.buildGetFirmwareVersion())
+                    enqueueHwcdqFrame(HwcdqProtocol.buildGetSn())
+                    enqueueHwcdqFrame(HwcdqProtocol.buildGetConfig())
+                    enqueueHwcdqFrame(HwcdqProtocol.buildGetValues())
+                    startHwcdqPolling()
+                } else {
+                    hwcdqAuthOk = false
+                    stopHwcdqPolling()
+                    val wasManual = pendingHwcdqMd5 != null
+                    pendingHwcdqMd5 = null
+                    _state.update { st ->
+                        st.copy(
+                            hwcdqPasswordError = wasManual,
+                            config = st.config.copy(loggedIn = false)
+                        )
+                    }
+                }
+            }
+
+            HwcdqProtocol.Cmd.GET_FW_VER -> {
+                val fw = HwcdqProtocol.decodeFirmwareVersion(frame.payload)
+                if (fw.isNotBlank()) {
+                    _state.update { st ->
+                        st.copy(deviceInfo = st.deviceInfo.copy(fwText = fw))
+                    }
+                }
+            }
+
+            HwcdqProtocol.Cmd.GET_SN -> {
+                val sn = HwcdqProtocol.decodeSnHex(frame.payload)
+                if (sn.isNotBlank()) {
+                    _state.update { st ->
+                        st.copy(deviceInfo = st.deviceInfo.copy(deviceId = sn))
+                    }
+                }
+            }
+
+            HwcdqProtocol.Cmd.GET_CONFIG -> {
+                val cfg = HwcdqProtocol.decodeConfig(frame.payload) ?: return
+                val limits = HwcdqProtocol.toChargerLimits(cfg)
+                if (cfg.setVoltage >= 10f) {
+                    hwcdqTargetVoltage = cfg.setVoltage
+                }
+                _state.update { st ->
+                    val savedPresets = loadLocalHwcdqPresets(st.connectedAddress, limits).toMutableList()
+                    var matchedSlot = savedPresets.firstOrNull {
+                        abs(it.voltage - cfg.setVoltage) < 0.25f && abs(it.current - cfg.setCurrent) < 0.25f
+                    }?.index
+                    if (matchedSlot == null && cfg.setVoltage >= limits.minVoltage && cfg.setCurrent >= limits.minCurrent) {
+                        savedPresets[0] = PresetSlot(1, cfg.setVoltage, cfg.setCurrent)
+                        matchedSlot = 1
+                    }
+                    val limitW = when {
+                        cfg.limitPowerW >= 200 -> cfg.limitPowerW.toFloat().coerceAtMost(limits.maxPowerW)
+                        !powerLimitSyncedThisSession -> limits.maxPowerW
+                        else -> st.powerLimitW.coerceAtMost(limits.maxPowerW)
+                    }
+                    powerLimitSyncedThisSession = true
+                    st.copy(
+                        powerLimitW = limitW,
+                        config = st.config.copy(
+                            loggedIn = true,
+                            activeSlot = matchedSlot ?: st.config.activeSlot,
+                            presets = savedPresets,
+                            limits = limits,
+                            twoStageEnabled = cfg.twoStageEnabled,
+                            twoStageVoltage = cfg.twoStageVoltage,
+                            twoStageCurrent = cfg.twoStageCurrent,
+                            softStartSec = cfg.softStartSec,
+                            autoStopEnabled = cfg.autoStopEnabled,
+                            delayShutdownMin = 0,
+                            shutdownCurrentA = cfg.stopCurrentA.coerceIn(0f, 10f)
+                        )
+                    )
+                }
+            }
+
+            HwcdqProtocol.Cmd.GET_VALUES -> {
+                val v = HwcdqProtocol.decodeValues(frame.payload) ?: return
+                val stCur = _state.value
+                val refV = hwcdqTargetVoltage.takeIf { it >= 20f } ?: stCur.config.limits.maxVoltage
+                val estSoc = HwcdqProtocol.estimateSocFromVoltage(v.outputVoltage, refV)
+                val telemetry = ChargerTelemetry(
+                    timestampMs = System.currentTimeMillis(),
+                    outputVoltage = v.outputVoltage,
+                    outputCurrent = v.outputCurrent,
+                    outputPower = v.outputPower,
+                    outputTemp = v.tempMain,
+                    inputVoltage = v.inputVoltage,
+                    inputCurrent = v.inputCurrent,
+                    inputPower = v.inputPower,
+                    inputFrequencyHz = v.inputFrequencyHz,
+                    inputTemp = v.tempAux,
+                    sessionAh = v.sessionAh,
+                    sessionWh = v.sessionWh,
+                    totalAh = v.sessionAh,
+                    totalWh = v.sessionWh,
+                    socPercent = estSoc,
+                    outputOn = v.outputOn,
+                    multiModule = v.moduleCount > 1,
+                    moduleCount = v.moduleCount
+                )
+                appendHistoryIfDue(telemetry, 0)
+                _state.update {
+                    it.copy(
+                        telemetry = telemetry,
+                        hasFullTelemetry = true
+                    )
+                }
+            }
+
+            else -> {
+                val ok = HwcdqProtocol.decodeBoolResponse(frame.payload)
+                log("HWCDQ ack cmd=${frame.cmd} ok=$ok")
+            }
         }
     }
 

@@ -65,6 +65,8 @@ import id.local.librecan.data.HistorySample
 import id.local.librecan.data.HourlySummary
 import id.local.librecan.protocol.AppLang
 import id.local.librecan.protocol.CanProtocol
+import id.local.librecan.protocol.ChargerProtocolType
+import id.local.librecan.protocol.HwcdqProtocol
 import id.local.librecan.ui.theme.LocalLibreCanColors
 import id.local.librecan.update.GitHubUpdateChecker
 import java.text.SimpleDateFormat
@@ -79,11 +81,13 @@ fun ScannerScreen(
     resolveAlias: (String) -> String,
     onScanClick: () -> Unit,
     onDeviceClick: (ScannedDevice) -> Unit,
+    onManualConnect: (String) -> Boolean,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalLibreCanColors.current
     val isId = lang == AppLang.ID
+    var showManualDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -101,9 +105,9 @@ fun ScannerScreen(
                 )
                 Text(
                     text = if (isId) {
-                        "Cari modul CAN_, CEV_, atau ODM_ di sekitar. Semua koneksi berjalan lokal tanpa server."
+                        "Mendukung modul CAN_ / CEV_ / ODM_ dan HW Smart Charger (HWCDQBLE_NIUB). Semua koneksi lokal tanpa server atau scan QR berulang."
                     } else {
-                        "Scan for nearby CAN_, CEV_, or ODM_ modules. Connections stay local with no server."
+                        "Supports CAN_ / CEV_ / ODM_ and HW Smart Charger (HWCDQBLE_NIUB) modules. Connections stay local with no server or repeated QR scans."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.inkSecondary
@@ -154,27 +158,43 @@ fun ScannerScreen(
         }
 
         item {
-            Button(
-                onClick = onScanClick,
-                shape = RoundedCornerShape(100.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = c.accent,
-                    contentColor = c.onAccent
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                if (state.scanning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = c.onAccent
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onScanClick,
+                    shape = RoundedCornerShape(100.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.accent,
+                        contentColor = c.onAccent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    if (state.scanning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = c.onAccent
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isId) "Memindai..." else "Scanning...")
+                    } else {
+                        Text(if (isId) "Pindai Perangkat" else "Scan Devices")
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showManualDialog = true },
+                    shape = RoundedCornerShape(100.dp),
+                    border = BorderStroke(1.dp, c.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text(
+                        text = if (isId) "Hubungkan via MAC / Teks QR" else "Connect via MAC / QR Text",
+                        color = c.inkSecondary,
+                        style = MaterialTheme.typography.labelLarge
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (isId) "Memindai..." else "Scanning...")
-                } else {
-                    Text(if (isId) "Pindai Perangkat" else "Scan Devices")
                 }
             }
         }
@@ -252,13 +272,31 @@ fun ScannerScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         val savedAlias = resolveAlias(dev.address)
-                        Text(
-                            text = if (savedAlias.isNotBlank()) "$savedAlias (${dev.name})" else dev.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (dev.supported) c.ink else c.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (savedAlias.isNotBlank()) "$savedAlias (${dev.name})" else dev.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (dev.supported) c.ink else c.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (dev.protocolType != null) {
+                                Text(
+                                    text = dev.protocolType.shortLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(c.accentTint)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "${dev.address}  |  ${dev.rssi} dBm",
                             style = MaterialTheme.typography.bodySmall,
@@ -312,6 +350,59 @@ fun ScannerScreen(
             }
         }
     }
+
+    if (showManualDialog) {
+        var rawInput by remember { mutableStateOf("") }
+        var invalidInput by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showManualDialog = false },
+            title = { Text(if (isId) "Hubungkan via MAC / QR" else "Connect via MAC / QR") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isId) {
+                            "Tempel alamat MAC Bluetooth (mis. 88:56:A6:56:F7:AA) atau tautan QR HW Smart Charger. Setelah terhubung, perangkat tersimpan otomatis untuk Auto-Reconnect."
+                        } else {
+                            "Paste a Bluetooth MAC address (e.g. 88:56:A6:56:F7:AA) or HW Smart Charger QR URL. Once connected, it is remembered for Auto-Reconnect."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                    OutlinedTextField(
+                        value = rawInput,
+                        onValueChange = {
+                            rawInput = it
+                            invalidInput = false
+                        },
+                        label = { Text(if (isId) "MAC atau URL QR" else "MAC or QR URL") },
+                        placeholder = { Text("88:56:A6:56:F7:AA") },
+                        singleLine = true,
+                        isError = invalidInput,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (invalidInput) {
+                        Text(
+                            text = if (isId) "Format MAC tidak ditemukan." else "No valid MAC address found.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (HwcdqProtocol.parseManualConnectInput(rawInput) != null && onManualConnect(rawInput)) {
+                        showManualDialog = false
+                    } else {
+                        invalidInput = true
+                    }
+                }) { Text(if (isId) "Hubungkan" else "Connect") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -338,6 +429,7 @@ fun MonitorScreen(
     onSetAutoShutdown: (Boolean, Int, Float) -> Unit,
     onApplyFanCurve: (FanCurveDraft) -> Unit,
     onLoginPin: (String) -> Unit,
+    onResetSessionStats: () -> Unit,
     onRefreshConfig: () -> Unit,
     onGoScanner: () -> Unit,
     modifier: Modifier = Modifier
@@ -347,6 +439,7 @@ fun MonitorScreen(
     val t = state.telemetry
     val cfg = state.config
     val isConnected = state.connectionState == ConnectionState.READY
+    val isHwcdq = state.protocolType == ChargerProtocolType.HWCDQ
 
     var confirmOutputTarget by remember { mutableStateOf<Boolean?>(null) }
     var editSlot by remember { mutableStateOf<Int?>(null) }
@@ -376,9 +469,9 @@ fun MonitorScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = if (isId) {
-                    "Pilih perangkat CAN_ dari tab Perangkat untuk mulai memantau dan mengatur charger."
+                    "Pilih perangkat CAN_ atau HWCDQBLE_NIUB dari tab Perangkat untuk mulai memantau dan mengatur charger."
                 } else {
-                    "Pick a CAN_ device in the Devices tab to monitor and configure your charger."
+                    "Pick a CAN_ or HWCDQBLE_NIUB device in the Devices tab to monitor and configure your charger."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.inkSecondary
@@ -430,8 +523,14 @@ fun MonitorScreen(
                             color = c.accent
                         )
                     }
+                    val familyText = if (isHwcdq) {
+                        val modPart = if (t.moduleCount > 1) " (${t.moduleCount}x)" else ""
+                        "${ChargerProtocolType.HWCDQ.displayLabel}$modPart"
+                    } else {
+                        state.deviceInfo.canFamily.label
+                    }
                     Text(
-                        text = "${state.deviceInfo.canFamily.label}  |  FW ${"%.2f".format(Locale.US, state.deviceInfo.fwVersion)}",
+                        text = "$familyText  |  FW ${state.deviceInfo.displayFw}",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkSecondary
                     )
@@ -499,16 +598,30 @@ fun MonitorScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isId) "Perangkat belum terbuka (PIN)" else "Device locked (PIN needed)",
+                            text = if (isHwcdq) {
+                                if (isId) "Perangkat terkunci (Kata Sandi)" else "Device locked (Password needed)"
+                            } else {
+                                if (isId) "Perangkat belum terbuka (PIN)" else "Device locked (PIN needed)"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = c.warn,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = if (isId) {
-                                "Masukkan PIN agar perubahan preset & pengaturan diterima charger."
+                            text = if (isHwcdq) {
+                                if (state.hwcdqPasswordError) {
+                                    if (isId) "Kata sandi salah. Ketuk untuk memasukkan ulang kata sandi charger."
+                                    else "Incorrect password. Tap to re-enter the charger password."
+                                } else {
+                                    if (isId) "Masukkan kata sandi charger untuk membaca data & mengubah pengaturan."
+                                    else "Enter the charger password to read telemetry and change settings."
+                                }
                             } else {
-                                "Enter the device PIN so the charger accepts preset and config writes."
+                                if (isId) {
+                                    "Masukkan PIN agar perubahan preset & pengaturan diterima charger."
+                                } else {
+                                    "Enter the device PIN so the charger accepts preset and config writes."
+                                }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = c.inkSecondary
@@ -637,9 +750,14 @@ fun MonitorScreen(
         // Secondary readings
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
+                val acDetail = if (isHwcdq && t.inputFrequencyHz > 1f) {
+                    "%.1f V  /  %.2f A  |  %.0f Hz".format(Locale.US, t.inputVoltage, t.inputCurrent, t.inputFrequencyHz)
+                } else {
+                    "%.1f V  /  %.2f A".format(Locale.US, t.inputVoltage, t.inputCurrent)
+                }
                 InfoRow(
                     leftLabel = if (isId) "Input AC" else "AC Input",
-                    leftValue = "%.1f V  /  %.2f A".format(Locale.US, t.inputVoltage, t.inputCurrent),
+                    leftValue = acDetail,
                     rightLabel = if (isId) "Daya AC" else "AC Power",
                     rightValue = "%.0f W".format(Locale.US, t.inputPower)
                 )
@@ -875,7 +993,7 @@ fun MonitorScreen(
                     onClick = { showPowerDialog = true }
                 )
                 HorizontalDivider(color = c.divider)
-                val twoStageOn = cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f
+                val twoStageOn = cfg.twoStageEnabled || (!isHwcdq && (cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f))
                 ActionRow(
                     title = if (isId) "Two-Stage (2 Tahap)" else "Two-Stage Charge",
                     value = if (twoStageOn) {
@@ -894,16 +1012,33 @@ fun MonitorScreen(
                 HorizontalDivider(color = c.divider)
                 ActionRow(
                     title = if (isId) "Mati Otomatis Saat Cutoff" else "Auto-Shutdown on Cutoff",
-                    value = if (cfg.delayShutdownMin > 0) {
+                    value = if (isHwcdq) {
+                        if (cfg.autoStopEnabled) {
+                            "< %.1f A".format(Locale.US, cfg.shutdownCurrentA)
+                        } else (if (isId) "Nonaktif" else "Off")
+                    } else if (cfg.delayShutdownMin > 0) {
                         val unit = if (isId) "mnt" else "min"
                         "< %.1f A · %d %s".format(Locale.US, cfg.shutdownCurrentA, cfg.delayShutdownMin, unit)
                     } else (if (isId) "Nonaktif" else "Off"),
                     enabled = !state.readOnlyLock,
                     onClick = { showDelayDialog = true }
                 )
+                if (isHwcdq) {
+                    HorizontalDivider(color = c.divider)
+                    ActionRow(
+                        title = if (isId) "Reset Statistik Sesi (Ah/Wh)" else "Reset Session Stats (Ah/Wh)",
+                        value = if (isId) "Reset" else "Clear",
+                        enabled = !state.readOnlyLock,
+                        onClick = { onResetSessionStats() }
+                    )
+                }
                 HorizontalDivider(color = c.divider)
                 ActionRow(
-                    title = if (isId) "PIN Perangkat" else "Device PIN",
+                    title = if (isHwcdq) {
+                        if (isId) "Kata Sandi Perangkat" else "Device Password"
+                    } else {
+                        if (isId) "PIN Perangkat" else "Device PIN"
+                    },
                     value = if (cfg.loggedIn) (if (isId) "Terbuka" else "Unlocked") else (if (isId) "Masukkan" else "Enter"),
                     enabled = true,
                     onClick = { showPinDialog = true }
@@ -911,8 +1046,8 @@ fun MonitorScreen(
             }
         }
 
-        // Interactive Fan Curve card (hidden by default; optional for modded PWM fan boards)
-        if (showFanControl) {
+        // Interactive Fan Curve card (CAN-Control only, hidden by default; optional for modded PWM fan boards)
+        if (showFanControl && !isHwcdq) {
             item {
             Column(
                 modifier = Modifier
@@ -1157,7 +1292,7 @@ fun MonitorScreen(
 
     if (showTwoStageDialog) {
         val limits = cfg.limits
-        val active = cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f
+        val active = cfg.twoStageEnabled || (!isHwcdq && (cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f))
         var enabled by remember { mutableStateOf(active) }
         var vVal by remember {
             mutableFloatStateOf(
@@ -1230,8 +1365,10 @@ fun MonitorScreen(
     }
 
     if (showSoftStartDialog) {
+        val minSec = if (isHwcdq) 1f else 5f
+        val maxSec = if (isHwcdq) 60f else 20f
         var enabled by remember { mutableStateOf(cfg.softStartSec > 0) }
-        var secVal by remember { mutableFloatStateOf((if (cfg.softStartSec > 0) cfg.softStartSec else 5).toFloat().coerceIn(5f, 20f)) }
+        var secVal by remember { mutableFloatStateOf((if (cfg.softStartSec > 0) cfg.softStartSec else 5).toFloat().coerceIn(minSec, maxSec)) }
         AlertDialog(
             onDismissRequest = { showSoftStartDialog = false },
             title = { Text("Soft Start") },
@@ -1257,10 +1394,10 @@ fun MonitorScreen(
                     StepSlider(
                         label = if (isId) "Durasi" else "Duration",
                         valueText = "${secVal.roundToInt()} s",
-                        rangeText = if (isId) "5-20 detik" else "5-20 sec",
+                        rangeText = if (isId) "${minSec.roundToInt()}-${maxSec.roundToInt()} detik" else "${minSec.roundToInt()}-${maxSec.roundToInt()} sec",
                         value = secVal,
-                        min = 5f,
-                        max = 20f,
+                        min = minSec,
+                        max = maxSec,
                         step = 1f,
                         enabled = enabled,
                         onValueChange = { secVal = it }
@@ -1280,7 +1417,7 @@ fun MonitorScreen(
     }
 
     if (showDelayDialog) {
-        var enabled by remember { mutableStateOf(cfg.delayShutdownMin > 0) }
+        var enabled by remember { mutableStateOf(if (isHwcdq) cfg.autoStopEnabled else cfg.delayShutdownMin > 0) }
         var minVal by remember {
             mutableFloatStateOf((if (cfg.delayShutdownMin > 0) cfg.delayShutdownMin else 1).toFloat().coerceIn(1f, 600f))
         }
@@ -1293,10 +1430,18 @@ fun MonitorScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = if (isId) {
-                            "Jalan mandiri di modul charger (tidak butuh Bluetooth HP). Output otomatis mati jika arus turun di bawah Arus Cutoff selama Waktu Tunda."
+                        text = if (isHwcdq) {
+                            if (isId) {
+                                "Jalan mandiri di modul HW Smart Charger (tanpa Bluetooth HP). Output otomatis mati saat arus turun di bawah Arus Cutoff."
+                            } else {
+                                "Runs natively on the HW Smart Charger module (no phone BLE needed). Output turns off when current drops below Cutoff Current."
+                            }
                         } else {
-                            "Runs natively on the charger module (no phone BLE needed). Output shuts down when current stays below Cutoff Current for the Delay Time."
+                            if (isId) {
+                                "Jalan mandiri di modul charger (tidak butuh Bluetooth HP). Output otomatis mati jika arus turun di bawah Arus Cutoff selama Waktu Tunda."
+                            } else {
+                                "Runs natively on the charger module (no phone BLE needed). Output shuts down when current stays below Cutoff Current for the Delay Time."
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.inkSecondary
@@ -1324,17 +1469,19 @@ fun MonitorScreen(
                         enabled = enabled,
                         onValueChange = { cutoffA = it }
                     )
-                    StepSlider(
-                        label = if (isId) "Waktu Tunda" else "Delay Time",
-                        valueText = if (isId) "${minVal.roundToInt()} mnt" else "${minVal.roundToInt()} min",
-                        rangeText = if (isId) "1-600 mnt" else "1-600 min",
-                        value = minVal,
-                        min = 1f,
-                        max = 600f,
-                        step = 1f,
-                        enabled = enabled,
-                        onValueChange = { minVal = it }
-                    )
+                    if (!isHwcdq) {
+                        StepSlider(
+                            label = if (isId) "Waktu Tunda" else "Delay Time",
+                            valueText = if (isId) "${minVal.roundToInt()} mnt" else "${minVal.roundToInt()} min",
+                            rangeText = if (isId) "1-600 mnt" else "1-600 min",
+                            value = minVal,
+                            min = 1f,
+                            max = 600f,
+                            step = 1f,
+                            enabled = enabled,
+                            onValueChange = { minVal = it }
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -1365,18 +1512,31 @@ fun MonitorScreen(
         var pin by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showPinDialog = false },
-            title = { Text(if (isId) "PIN Perangkat" else "Device PIN") },
+            title = {
+                Text(
+                    if (isHwcdq) (if (isId) "Kata Sandi Perangkat" else "Device Password")
+                    else (if (isId) "PIN Perangkat" else "Device PIN")
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it },
-                    label = { Text(if (isId) "PIN lokal (default: 0000)" else "Local PIN (default: 0000)") },
+                    label = {
+                        Text(
+                            if (isHwcdq) {
+                                if (isId) "Kata sandi (kosong = bawaan pabrik)" else "Password (blank = factory default)"
+                            } else {
+                                if (isId) "PIN lokal (default: 0000)" else "Local PIN (default: 0000)"
+                            }
+                        )
+                    },
                     singleLine = true
                 )
             },
             confirmButton = {
                 Button(onClick = {
-                    if (pin.isNotBlank()) onLoginPin(pin.trim())
+                    if (isHwcdq || pin.isNotBlank()) onLoginPin(pin.trim())
                     showPinDialog = false
                 }) { Text(if (isId) "Kirim" else "Send") }
             },

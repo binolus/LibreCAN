@@ -10,8 +10,18 @@ object BleUuids {
     val SERVICE_SHORT: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
     val WRITE_CHAR: UUID = UUID.fromString("0000FFF2-0000-1000-8000-00805F9B34FB")
     val NOTIFY_CHAR: UUID = UUID.fromString("0000FFF1-0000-1000-8000-00805F9B34FB")
+
+    val HWCDQ_SERVICE: UUID = UUID.fromString("0000FFE1-0000-1000-8000-00805F9B34FB")
+    val HWCDQ_NOTIFY_CHAR: UUID = UUID.fromString("0000FFE2-0000-1000-8000-00805F9B34FB")
+    val HWCDQ_WRITE_CHAR: UUID = UUID.fromString("0000FFE3-0000-1000-8000-00805F9B34FB")
+
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
     const val REQUESTED_MTU = 265
+}
+
+enum class ChargerProtocolType(val shortLabel: String, val displayLabel: String) {
+    CAN_CONTROL("CAN", "CAN-Control"),
+    HWCDQ("HWCDQ", "HW Smart Charger")
 }
 
 enum class AppLang { ID, EN }
@@ -54,6 +64,7 @@ data class DeviceInfo(
     val deviceId: String = "",
     val canType: Int = 0,
     val fwVersion: Float = 0f,
+    val fwText: String = "",
     val activationDate: String = "",
     val vin: String = "",
     val ssid: String = "",
@@ -61,6 +72,7 @@ data class DeviceInfo(
 ) {
     val canFamily: CanFamily get() = CanFamily.fromCode(canType)
     val isActivated: Boolean get() = activationDate.startsWith("20")
+    val displayFw: String get() = fwText.ifBlank { "%.2f".format(java.util.Locale.US, fwVersion) }
 }
 
 data class ChargerTelemetry(
@@ -72,6 +84,7 @@ data class ChargerTelemetry(
     val inputVoltage: Float = 0f,
     val inputCurrent: Float = 0f,
     val inputPower: Float = 0f,
+    val inputFrequencyHz: Float = 0f,
     val inputTemp: Float = 0f,
     val sessionAh: Float = 0f,
     val sessionWh: Float = 0f,
@@ -87,6 +100,7 @@ data class ChargerTelemetry(
     val fanLevel: Int = 0,
     val signal4g: Int = 0,
     val multiModule: Boolean = false,
+    val moduleCount: Int = 1,
     val hasFaultFlag: Boolean = false,
     val faultBytes: ByteArray = ByteArray(8),
     val canQ: Int = 0,
@@ -132,9 +146,11 @@ data class ConfigState(
         PresetSlot(4, 88.0f, 30.0f)
     ),
     val limits: ChargerLimits = ChargerLimits(),
+    val twoStageEnabled: Boolean = false,
     val twoStageVoltage: Float = 0f,
     val twoStageCurrent: Float = 0f,
     val softStartSec: Int = 0,
+    val autoStopEnabled: Boolean = false,
     val delayShutdownMin: Int = 0,
     val shutdownCurrentA: Float = 0f,
     val fanInitialSpeed: Int = 0,

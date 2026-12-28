@@ -197,8 +197,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.13.0" }
-                    .getOrDefault("1.13.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0.0" }
+                    .getOrDefault("2.0.0")
             }
 
             // Persist motor SOC calibration across BLE disconnects / app restarts.
@@ -622,6 +622,20 @@ class MainActivity : ComponentActivity() {
                                         bleManager.connect(it)
                                         navigateToTab(AppTabs.MONITOR)
                                     },
+                                    onManualConnect = { rawInput ->
+                                        val needed = requiredBlePermissions()
+                                        val missing = needed.any {
+                                            ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
+                                        }
+                                        if (missing) {
+                                            permissionLauncher.launch(needed)
+                                            false
+                                        } else {
+                                            val ok = bleManager.connectManual(rawInput)
+                                            if (ok) navigateToTab(AppTabs.MONITOR)
+                                            ok
+                                        }
+                                    },
                                     onDisconnect = {
                                         bleManager.disconnect()
                                         navigateToTab(AppTabs.DEVICES, recordHistory = false, clearHistory = true)
@@ -675,6 +689,7 @@ class MainActivity : ComponentActivity() {
                                     onSetAutoShutdown = { en, min, amps -> bleManager.setAutoShutdown(en, min, amps) },
                                     onApplyFanCurve = { bleManager.applyFanCurve(it) },
                                     onLoginPin = { bleManager.loginDevice(it) },
+                                    onResetSessionStats = { bleManager.resetSessionStats() },
                                     onRefreshConfig = { bleManager.pollConfig() },
                                     onGoScanner = {
                                         navigateToTab(AppTabs.DEVICES, recordHistory = false, clearHistory = true)

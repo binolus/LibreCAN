@@ -628,4 +628,150 @@ class CanProtocolTest {
         assertEquals(2, id.local.librecan.ui.countNewerReleases(releases, "1.11.0").size)
         assertEquals(0, id.local.librecan.ui.countNewerReleases(releases, "1.13.0").size)
     }
+
+    @Test
+    fun hwcdqProtocol_framingChecksumAndStreamReassembly() {
+        val frame = id.local.librecan.protocol.HwcdqProtocol.buildSetVoltage(84.0f)
+        // [len=6][cmd=7][float32 LE 84.0 = 00 00 A8 42][sum = (7+0+0+0xA8+0x42)&0xFF = 0xF1]
+        assertEquals(7, frame.size)
+        assertEquals(6, frame[0].toInt() and 0xFF)
+        assertEquals(7, frame[1].toInt() and 0xFF)
+        assertEquals(0xF1, frame[6].toInt() and 0xFF)
+
+        val decoded = id.local.librecan.protocol.HwcdqProtocol.decodeFrame(frame)!!
+        assertEquals(7, decoded.cmd)
+        val decodedBits = ByteBuffer.wrap(decoded.payload).order(ByteOrder.LITTLE_ENDIAN).int
+        assertEquals(84.0f, Float.fromBits(decodedBits), 0.001f)
+
+        // Corrupted checksum must be rejected
+        val bad = frame.copyOf().also { it[6] = (it[6].toInt() xor 0xFF).toByte() }
+        assertEquals(null, id.local.librecan.protocol.HwcdqProtocol.decodeFrame(bad))
+
+        // Fragmented BLE notifications reassemble cleanly (even with leading noise byte)
+        val acc = id.local.librecan.protocol.HwcdqFrameAccumulator()
+        val f1 = id.local.librecan.protocol.HwcdqProtocol.buildGetValues()
+        val f2 = id.local.librecan.protocol.HwcdqProtocol.buildSetOutput(true)
+        val combined = byteArrayOf(0x00) + f1 + f2
+        val out = mutableListOf<id.local.librecan.protocol.HwcdqFrame>()
+        for (chunk in combined.toList().chunked(2)) {
+            out += acc.append(chunk.toByteArray(), nowMs = 1000L)
+        }
+        assertEquals(2, out.size)
+        assertEquals(id.local.librecan.protocol.HwcdqProtocol.Cmd.GET_VALUES, out[0].cmd)
+        assertEquals(id.local.librecan.protocol.HwcdqProtocol.Cmd.SET_OUTPUT_SWITCH, out[1].cmd)
+        assertEquals(1, out[1].payload[0].toInt() and 0xFF)
+    }
+
+    @Test
+    fun hwcdqProtocol_decodesValuesAndConfigAndAuthMd5() {
+        // Default empty password MD5 matches HW Smart Charger constant
+        assertEquals(
+            "D41D8CD98F00B204E9800998ECF8427E",
+            id.local.librecan.protocol.HwcdqProtocol.md5Uppercase("")
+        )
+        val authFrame = id.local.librecan.protocol.HwcdqProtocol.buildCheckPassPlain("")
+        val authDecoded = id.local.librecan.protocol.HwcdqProtocol.decodeFrame(authFrame)!!
+        assertEquals(id.local.librecan.protocol.HwcdqProtocol.Cmd.CHECK_PASS, authDecoded.cmd)
+        assertEquals(33, authDecoded.payload.size) // 32 ASCII hex + NUL
+        assertEquals(0, authDecoded.payload[32].toInt())
+
+        // VALUES payload (46 bytes LE)
+        val vBuf = ByteBuffer.allocate(46).order(ByteOrder.LITTLE_ENDIAN)
+        vBuf.putFloat(0, 228.5f)   // inputV
+        vBuf.putFloat(4, 10.5f)    // inputA
+        vBuf.putFloat(8, 50.0f)    // inputHz
+        vBuf.putFloat(12, 58.5f)   // tempMain
+        vBuf.putFloat(16, 32.0f)   // tempAux
+        vBuf.putFloat(20, 82.4f)   // outputV
+        vBuf.putFloat(24, 28.0f)   // outputA
+        vBuf.putFloat(28, 93.3f)   // currentPoint
+        vBuf.putFloat(32, 96.1f)   // efficiency
+        vBuf.put(36, 1.toByte())   // outputOn = 1
+        vBuf.putFloat(37, 14.25f)  // sessionAh
+        vBuf.putFloat(41, 1140.0f) // sessionWh
+        vBuf.put(45, 2.toByte())   // moduleCount = 2
+
+        val values = id.local.librecan.protocol.HwcdqProtocol.decodeValues(vBuf.array())!!
+        assertEquals(228.5f, values.inputVoltage, 0.01f)
+        assertEquals(50.0f, values.inputFrequencyHz, 0.01f)
+        assertEquals(82.4f, values.outputVoltage, 0.01f)
+        assertEquals(28.0f, values.outputCurrent, 0.01f)
+        assertEquals(58.5f, values.tempMain, 0.01f)
+        assertEquals(32.0f, values.tempAux, 0.01f)
+        assertTrue(values.outputOn)
+        assertEquals(14.25f, values.sessionAh, 0.01f)
+        assertEquals(1140.0f, values.sessionWh, 0.01f)
+        assertEquals(2, values.moduleCount)
+
+        // CONFIG payload (103 bytes LE)
+        val cBuf = ByteBuffer.allocate(103).order(ByteOrder.LITTLE_ENDIAN)
+        cBuf.putFloat(0, 84.0f)     // setVoltage
+        cBuf.putFloat(4, 25.0f)     // setCurrent
+        cBuf.putFloat(33, 90.0f)    // maxVoltage
+        cBuf.putFloat(37, 30.0f)    // maxCurrent
+        cBuf.put(41, 1.toByte())    // autoStopEnabled
+        cBuf.putFloat(42, 1.5f)     // stopCurrentA
+        "HWCDQBLE_NIUB".toByteArray().copyInto(cBuf.array(), 52)
+        cBuf.put(75, 1.toByte())    // twoStageEnabled
+        cBuf.putFloat(76, 83.0f)    // twoStageVoltage
+        cBuf.putFloat(80, 10.0f)    // twoStageCurrent
+        cBuf.put(86, 8.toByte())    // softStartSec
+        cBuf.putShort(87, 2400.toShort()) // limitPowerW
+        cBuf.putShort(89, 2700.toShort()) // maxPowerW
+
+        val cfg = id.local.librecan.protocol.HwcdqProtocol.decodeConfig(cBuf.array())!!
+        assertEquals(84.0f, cfg.setVoltage, 0.01f)
+        assertEquals(25.0f, cfg.setCurrent, 0.01f)
+        assertEquals(90.0f, cfg.maxVoltage, 0.01f)
+        assertEquals(30.0f, cfg.maxCurrent, 0.01f)
+        assertTrue(cfg.autoStopEnabled)
+        assertEquals(1.5f, cfg.stopCurrentA, 0.01f)
+        assertEquals("HWCDQBLE_NIUB", cfg.bleName)
+        assertTrue(cfg.twoStageEnabled)
+        assertEquals(83.0f, cfg.twoStageVoltage, 0.01f)
+        assertEquals(10.0f, cfg.twoStageCurrent, 0.01f)
+        assertEquals(8, cfg.softStartSec)
+        assertEquals(2400, cfg.limitPowerW)
+        assertEquals(2700, cfg.maxPowerW)
+
+        val limits = id.local.librecan.protocol.HwcdqProtocol.toChargerLimits(cfg)
+        assertEquals(90f, limits.maxVoltage, 0.01f)
+        assertEquals(30f, limits.maxCurrent, 0.01f)
+        assertEquals(2700f, limits.maxPowerW, 0.01f)
+    }
+
+    @Test
+    fun hwcdqProtocol_discoveryManualQrAndVoltageSocEstimation() {
+        assertTrue(id.local.librecan.protocol.HwcdqProtocol.isSupportedDeviceName("HWCDQBLE_NIUB"))
+        assertFalse(id.local.librecan.protocol.HwcdqProtocol.isSupportedDeviceName("JBL Flip"))
+
+        assertTrue(
+            id.local.librecan.protocol.HwcdqProtocol.isHwcdqManufacturerPayload(
+                "hwcdq123456".toByteArray(Charsets.US_ASCII),
+                includesCompanyId = false
+            )
+        )
+        assertTrue(
+            id.local.librecan.protocol.HwcdqProtocol.isHwcdqManufacturerPayload(
+                byteArrayOf(0x66, 0x66) + "hwcdq".toByteArray(Charsets.US_ASCII),
+                includesCompanyId = true
+            )
+        )
+
+        val qr = id.local.librecan.protocol.HwcdqProtocol.parseManualConnectInput(
+            "https://niub.cc/connect?type=hwcdq&mac=88:56:A6:56:F7:AA&sn=8808A5926636ED0063CBB4CE606CA09C"
+        )!!
+        assertEquals("88:56:A6:56:F7:AA", qr.macAddress)
+        assertEquals(id.local.librecan.protocol.ChargerProtocolType.HWCDQ, qr.protocolHint)
+        assertEquals("8808A5926636ED0063CBB4CE606CA09C", qr.serialNumber)
+
+        val bare = id.local.librecan.protocol.HwcdqProtocol.parseManualConnectInput("88-56-a6-56-f7-aa")!!
+        assertEquals("88:56:A6:56:F7:AA", bare.macAddress)
+        assertEquals(null, bare.protocolHint)
+
+        // 84V pack: 64V = 0%, 74V = 50%, 84V = 100%
+        assertEquals(0f, id.local.librecan.protocol.HwcdqProtocol.estimateSocFromVoltage(64f, 84f), 0.5f)
+        assertEquals(50f, id.local.librecan.protocol.HwcdqProtocol.estimateSocFromVoltage(74f, 84f), 0.5f)
+        assertEquals(100f, id.local.librecan.protocol.HwcdqProtocol.estimateSocFromVoltage(84f, 84f), 0.5f)
+    }
 }
