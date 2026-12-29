@@ -24,7 +24,7 @@
 
 Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, remote telemetry, or annoying reconnect friction. LibreCAN is a clean-room native Kotlin + Jetpack Compose replacement built strictly for local BLE control.
 
-| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.0.0) |
+| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.1) |
 |---|---|---|---|
 | **APK Size** | 103.37 MB (WeChat Mini Program) | 9.46 MB (Flutter + HMS ScanKit) | **1.24 MB** (Native Kotlin) |
 | **Cloud / GPS** | Always-on `cancontrol.cn` + GPS upload | Calls `niub.cc` API | **None** |
@@ -46,7 +46,7 @@ Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, rem
 
 ## Installation
 
-1. Download `LibreCAN-v2.0.0.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v2.1.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install on Android 8.0+ (API 26+) and grant Bluetooth permission (no location needed on Android 12+).
 3. Power on your `CAN_`/`CEV_`/`ODM_` or `HWCDQBLE_NIUB` charger and tap **Scan Devices** (or paste a MAC / QR URL via **Connect via MAC / QR Text**).
 

@@ -496,18 +496,24 @@ fun MonitorScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header status row
+        // Header status block (2-row layout prevents alias clipping and limits wrapping)
         item {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.clickable { showRenameDialog = true }
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                            .clickable { showRenameDialog = true }
                     ) {
                         Text(
                             text = state.displayName,
@@ -523,53 +529,61 @@ fun MonitorScreen(
                             color = c.accent
                         )
                     }
-                    val familyText = if (isHwcdq) {
-                        val modPart = if (t.moduleCount > 1) " (${t.moduleCount}x)" else ""
-                        "${ChargerProtocolType.HWCDQ.displayLabel}$modPart"
-                    } else {
-                        state.deviceInfo.canFamily.label
-                    }
-                    Text(
-                        text = "$familyText  |  FW ${state.deviceInfo.displayFw}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
-                    Text(
-                        text = "${"%.0f".format(Locale.US, cfg.limits.minVoltage)}-${"%.0f".format(Locale.US, cfg.limits.maxVoltage)} V  |  ${"%.0f".format(Locale.US, cfg.limits.minCurrent)}-${"%.0f".format(Locale.US, cfg.limits.maxCurrent)} A  |  ${cfg.limits.maxPowerW.toInt()} W",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkTertiary
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     val activeColor = if (t.outputOn) c.ok else c.inkTertiary
+                    val pillBg = if (t.outputOn) c.ok.copy(alpha = 0.14f) else c.panel
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(c.panel)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(pillBg)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(activeColor)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(
-                            text = if (t.outputOn) "OUTPUT ON" else "STANDBY",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.ink,
+                            text = if (t.outputOn) "ON" else "OFF",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (t.outputOn) c.ok else c.inkSecondary,
                             fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        val familyText = if (isHwcdq) {
+                            val modPart = if (t.moduleCount > 1) " (${t.moduleCount}x)" else ""
+                            "${ChargerProtocolType.HWCDQ.displayLabel}$modPart"
+                        } else {
+                            state.deviceInfo.canFamily.label
+                        }
+                        Text(
+                            text = "$familyText · FW ${state.deviceInfo.displayFw}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${"%.0f".format(Locale.US, cfg.limits.minVoltage)}-${"%.0f".format(Locale.US, cfg.limits.maxVoltage)} V · ${"%.0f".format(Locale.US, cfg.limits.minCurrent)}-${"%.0f".format(Locale.US, cfg.limits.maxCurrent)} A · ${cfg.limits.maxPowerW.toInt()} W",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.inkTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     TextButton(
                         onClick = onRefreshConfig,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.height(44.dp)
+                        modifier = Modifier.height(40.dp)
                     ) {
                         Text(
                             text = if (isId) "Segarkan" else "Sync",

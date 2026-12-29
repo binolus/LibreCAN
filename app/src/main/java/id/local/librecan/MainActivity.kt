@@ -197,8 +197,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0.0" }
-                    .getOrDefault("2.0.0")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1" }
+                    .getOrDefault("2.1")
             }
 
             // Persist motor SOC calibration across BLE disconnects / app restarts.

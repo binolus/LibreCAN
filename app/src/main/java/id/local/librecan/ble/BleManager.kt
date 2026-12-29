@@ -107,8 +107,11 @@ class BleManager(private val context: Context) {
     private var lastDbSaveMs = 0L
     private var lastSavedFaultCode = 0
     private var powerLimitSyncedThisSession = false
+    private var limitsFromHardware = false
     private var userManuallyDisconnected = false
     private val rawFrames = ArrayDeque<RawFrameRecord>()
+    private var lastInfoFrame: RawFrameRecord? = null
+    private var lastConfigFrame: RawFrameRecord? = null
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -395,6 +398,9 @@ class BleManager(private val context: Context) {
         val defaultLocked = appPrefs.getBoolean("default_readonly", true)
         userManuallyDisconnected = false
         powerLimitSyncedThisSession = false
+        limitsFromHardware = false
+        lastInfoFrame = null
+        lastConfigFrame = null
         currentSessionId = System.currentTimeMillis()
         lastDbSaveMs = 0L
         lastSavedFaultCode = 0
@@ -542,7 +548,13 @@ class BleManager(private val context: Context) {
         sb.appendLine("App: v$appVersion | Android API ${Build.VERSION.SDK_INT} (${Build.MANUFACTURER} ${Build.MODEL})")
         sb.appendLine("State: ${st.connectionState} | Protocol: ${st.protocolType.displayLabel} | Device: ${st.connectedName.ifBlank { "-" }}")
         sb.appendLine("Family: ${if (st.protocolType == ChargerProtocolType.HWCDQ) "HWCDQ" else "${st.deviceInfo.canFamily.label} (code=${st.deviceInfo.canType})"} | FW: ${st.deviceInfo.displayFw}")
-        sb.appendLine("Limits: ${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)}V | ${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)}A | ${limits.maxPowerW.toInt()}W")
+        sb.appendLine("Limits: ${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)}V | ${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)}A | ${limits.maxPowerW.toInt()}W (${if (limitsFromHardware) "HW" else "Default"})")
+        lastInfoFrame?.let { rec ->
+            sb.appendLine("Last Info Frame: [${timeFmt.format(Date(rec.timestampMs))}] len=${rec.length} ${rec.hex}")
+        }
+        lastConfigFrame?.let { rec ->
+            sb.appendLine("Last Config Frame: [${timeFmt.format(Date(rec.timestampMs))}] len=${rec.length} ${rec.hex}")
+        }
         sb.appendLine("Recent RX Frames (${rawFrames.size}):")
         synchronized(rawFrames) {
             for (rec in rawFrames) {
@@ -1069,16 +1081,21 @@ class BleManager(private val context: Context) {
         }.apply()
     }
 
-    private fun recordRawFrame(bytes: ByteArray) {
-        if (bytes.isEmpty()) return
+    private fun toRawFrameRecord(bytes: ByteArray): RawFrameRecord {
         val hex = buildString(bytes.size * 2) {
             for (b in bytes) {
                 append("%02X".format(Locale.US, b.toInt() and 0xFF))
             }
         }
+        return RawFrameRecord(System.currentTimeMillis(), bytes.size, hex)
+    }
+
+    private fun recordRawFrame(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        val record = toRawFrameRecord(bytes)
         val count = synchronized(rawFrames) {
             if (rawFrames.size >= 25) rawFrames.removeFirst()
-            rawFrames.addLast(RawFrameRecord(System.currentTimeMillis(), bytes.size, hex))
+            rawFrames.addLast(record)
             rawFrames.size
         }
         if (_state.value.rawFrameCount != count) {
@@ -1125,6 +1142,7 @@ class BleManager(private val context: Context) {
             }
 
             is DecodedFrame.Info -> {
+                lastInfoFrame = toRawFrameRecord(bytes)
                 lastInfoWasFe = decoded.info.isExtended
                 Log.d(
                     "LibreCAN",
@@ -1147,6 +1165,10 @@ class BleManager(private val context: Context) {
             }
 
             is DecodedFrame.Config -> {
+                lastConfigFrame = toRawFrameRecord(bytes)
+                if (decoded.limits != null) {
+                    limitsFromHardware = true
+                }
                 Log.d(
                     "LibreCAN",
                     "RX Config: loggedIn=${decoded.loggedIn} slot=${decoded.activeSlot} presets=${decoded.presets.map { "${it.voltage}V/${it.current}A" }} limits=${decoded.limits}"
@@ -1253,7 +1275,11 @@ class BleManager(private val context: Context) {
             }
 
             HwcdqProtocol.Cmd.GET_CONFIG -> {
+                lastConfigFrame = toRawFrameRecord(frame.payload)
                 val cfg = HwcdqProtocol.decodeConfig(frame.payload) ?: return
+                if (cfg.maxVoltage >= 20f || cfg.maxCurrent >= 2f) {
+                    limitsFromHardware = true
+                }
                 val limits = HwcdqProtocol.toChargerLimits(cfg)
                 if (cfg.setVoltage >= 10f) {
                     hwcdqTargetVoltage = cfg.setVoltage
