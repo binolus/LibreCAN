@@ -469,6 +469,40 @@ class CanProtocolTest {
     }
 
     @Test
+    fun moduleShutdownAndAcLoss_areWarningsNotHardFaults() {
+        // E5 (AC input lost) and E11 (Module shutdown) are non-fatal warning events, not red hard faults
+        assertFalse(CanProtocol.isHardFaultCode(5))
+        assertFalse(CanProtocol.isHardFaultCode(11))
+        assertTrue(CanProtocol.isWarningEventCode(5))
+        assertTrue(CanProtocol.isWarningEventCode(11))
+        assertTrue(CanProtocol.isHardFaultCode(1))
+        assertTrue(CanProtocol.isHardFaultCode(2))
+        assertFalse(CanProtocol.isHardFaultCode(0))
+        assertFalse(CanProtocol.isHardFaultCode(129))
+
+        // HW48XX faultBytes with byte 2 mask 32 (E5) and byte 4 mask 2 (E11)
+        val warningBytes = byteArrayOf(0, 0, 32, 0, 2, 0)
+        val decodedWarnings = CanProtocol.decodeFaults(warningBytes, CanFamily.HW48XX)
+        assertEquals(setOf(5, 11), decodedWarnings.map { it.code }.toSet())
+        assertTrue(decodedWarnings.all { it.isStatusOnly })
+
+        // ChargingAlertTracker must NOT fire fault notifications for E5 or E11
+        val tracker = id.local.librecan.ble.ChargingAlertTracker()
+        assertTrue(tracker.evaluate(1000L, false, 0f, 5f, 400f, decodedWarnings).isEmpty())
+
+        // HistoryAggregator faultCount ignores E5/E11 (including legacy stored samples) and counts only hard faults
+        val base = 1_766_750_000_000L
+        val samples = listOf(
+            HistorySample(base, 82f, 15f, 1230f, 45f, 225f, 5.8f, 80f, 5f, 400f, faultCode = 0, deviceId = "D1"),
+            HistorySample(base + 60_000L, 82f, 0f, 0f, 44f, 225f, 0.1f, 99f, 6f, 480f, faultCode = 11, deviceId = "D1"),
+            HistorySample(base + 120_000L, 82f, 0f, 0f, 43f, 0f, 0f, 99f, 6f, 480f, faultCode = 5, deviceId = "D1")
+        )
+        val sessions = id.local.librecan.data.HistoryAggregator.buildChargeSessions(samples)
+        assertEquals(1, sessions.size)
+        assertEquals(0, sessions[0].faultCount)
+    }
+
+    @Test
     fun motorSocCalibrationPolicy_survivesDisconnectAndReopenButResetsOnNewSession() {
         val t0 = 1_766_750_000_000L
         val cal = id.local.librecan.data.MotorSocCalibration(

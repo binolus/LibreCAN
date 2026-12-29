@@ -1129,8 +1129,10 @@ class BleManager(private val context: Context) {
                 val t = decoded.telemetry
                 val family = _state.value.deviceInfo.canFamily
                 val faults = CanProtocol.decodeFaults(t.faultBytes, family)
-                val hardFaultCode = faults.firstOrNull { !it.isStatusOnly }?.code ?: 0
-                appendHistoryIfDue(t, hardFaultCode)
+                val recordedCode = faults.firstOrNull { !it.isStatusOnly }?.code
+                    ?: faults.firstOrNull { CanProtocol.isWarningEventCode(it.code) }?.code
+                    ?: 0
+                appendHistoryIfDue(t, recordedCode)
                 _state.update {
                     it.copy(
                         telemetry = t,

@@ -24,7 +24,7 @@
 
 Aplikasi bawaan modul BLE charger Huawei umumnya berat, mengirim telemetri ke server, atau repot saat menyambung ulang. LibreCAN ditulis ulang dari nol dengan Kotlin + Jetpack Compose khusus untuk kontrol BLE lokal.
 
-| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.2) |
+| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.3) |
 |---|---|---|---|
 | **Ukuran APK** | 103,37 MB (WeChat Mini Program) | 9,46 MB (Flutter + HMS ScanKit) | **1,30 MB** (Native Kotlin) |
 | **Cloud / GPS** | WebSocket `cancontrol.cn` + unggah GPS | Panggil API `niub.cc` | **Tidak ada** |
@@ -39,14 +39,14 @@ Aplikasi bawaan modul BLE charger Huawei umumnya berat, mengirim telemetri ke se
 - **BLE Multi-Protokol**: Mendeteksi otomatis `CAN-Control` (`CAN_`, `CEV_`, `ODM_` di `0xFFF0`) dan `HW Smart Charger` (`HWCDQBLE_NIUB` / Mfg `0x6666` di `0xFFE1`), serta membaca batas tegangan, arus, dan daya langsung dari firmware charger.
 - **Telemetri Live & kWh DC/AC**: Tegangan, arus, daya, frekuensi, efisiensi, dua suhu, `Est. SOC` + visual baterai animasi, akumulasi **kWh DC & AC**, estimasi biaya listrik (`Rp/kWh` berbasis AC), serta **Est. Selesai** (Otomatis atau Presisi SOC motor yang tetap tersimpan saat reconnect).
 - **Kontrol Aman**: **Kunci Baca-Saja** aktif saat konek, konfirmasi bottom sheet sebelum nyala/mati output, serta bottom sheet slider berskala penggaris (*apply-on-confirm*) untuk **Preset 1-4**, **Two-Stage**, **Batas Daya**, **Soft Start**, dan **Mati Otomatis Saat Cutoff** (jalan mandiri di firmware charger).
-- **Decoder Fault & Riwayat Lokal**: Peringatan fault `HW48XX`/`ZX48XX` yang mudah dibaca, grafik interaktif geser/zoom (`1x/2x/4x`) mode **Per Sesi** & **Harian**, perekaman latar belakang opsional + notifikasi selesai/fault, dan ekspor CSV.
+- **Decoder Fault & Riwayat Lokal**: Peringatan `HW48XX`/`ZX48XX` yang mudah dibaca (kuning untuk status wajar seperti `E5`/`E11`, merah untuk gangguan hardware), grafik interaktif geser/ketuk mode **Per Sesi** & **Harian**, perekaman latar belakang opsional + notifikasi selesai/fault, dan ekspor CSV.
 - **Lainnya**: Label kustom perangkat & preset, Editor Kurva Kipas PWM opsional (CAN-Control), salin log diagnostik BLE, tema Terang/Gelap, bahasa ID/EN, dan updater GitHub Releases di dalam aplikasi.
 
 ---
 
 ## Cara Pasang
 
-1. Unduh `LibreCAN-v2.2.apk` di [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Unduh `LibreCAN-v2.3.apk` di [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Pasang di Android 8.0+ (API 26+) dan izinkan Bluetooth (Android 12+ tidak meminta izin lokasi).
 3. Nyalakan charger `CAN_`/`CEV_`/`ODM_` atau `HWCDQBLE_NIUB`, lalu tekan **Pindai Perangkat** (atau tempel alamat MAC / teks QR lewat **Hubungkan via MAC / Teks QR**).
 
@@ -64,7 +64,7 @@ Aplikasi bawaan modul BLE charger Huawei umumnya berat, mengirim telemetri ke se
 3. **Slider & Kurva Kipas Opsional**: Ketuk Preset (1-4) atau Mode Pengisian untuk mengatur lewat slider dan tombol `-`/`+`. Perintah BLE baru dikirim saat tombol **OK / Simpan** ditekan.
 <p align="center"><img src="docs/screenshots/03-sliders-fan-curve.png" alt="Slider Preset dan Editor Kurva Kipas" width="560" /></p>
 
-4. **Riwayat Lokal SQLite**: Pilih tampilan **Per Sesi** atau **Harian**, geser/zoom grafik, cek detail fault, atau ekspor CSV.
+4. **Riwayat Lokal SQLite**: Pilih tampilan **Per Sesi** atau **Harian**, geser/ketuk grafik, cek detail status/fault, atau ekspor CSV.
 <p align="center"><img src="docs/screenshots/04-history-sqlite.png" alt="Tab Riwayat" width="280" /></p>
 
 5. **Setelan & Pembaruan**: Atur tema Terang/Gelap, bahasa ID/EN, Auto-Reconnect, tarif listrik, pantau latar, serta pembaruan dari GitHub Releases.

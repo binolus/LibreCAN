@@ -24,7 +24,7 @@
 
 Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, remote telemetry, or annoying reconnect friction. LibreCAN is a clean-room native Kotlin + Jetpack Compose replacement built strictly for local BLE control.
 
-| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.2) |
+| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.3) |
 |---|---|---|---|
 | **APK Size** | 103.37 MB (WeChat Mini Program) | 9.46 MB (Flutter + HMS ScanKit) | **1.30 MB** (Native Kotlin) |
 | **Cloud / GPS** | Always-on `cancontrol.cn` + GPS upload | Calls `niub.cc` API | **None** |
@@ -39,14 +39,14 @@ Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, rem
 - **Multi-Protocol BLE**: Auto-detects `CAN-Control` (`CAN_`, `CEV_`, `ODM_` via `0xFFF0`) and `HW Smart Charger` (`HWCDQBLE_NIUB` / Mfg `0x6666` via `0xFFE1`), reading hardware voltage, current, and power limits directly from the module.
 - **Live Telemetry & DC/AC kWh**: Output/input V, A, W, Hz, efficiency, dual temps, `Est. SOC` + toggleable animated battery gauge, session/total **DC & AC `kWh`**, AC-based electricity cost (`Rp/kWh`), and persistent **Charge ETA** (Auto or Motor SOC Precision).
 - **Safety-First Controls**: Default **Read-Only Safety Lock**, bottom-sheet ON/OFF confirmation, and tactile ruler-tick bottom-sheet sliders (apply-on-confirm) for **Presets 1-4**, **Two-Stage**, **Power Limit**, **Soft Start**, and native hardware **Auto-Shutdown on Cutoff**.
-- **Fault Decoding & Local History**: Readable `HW48XX`/`ZX48XX` fault warnings, interactive zoom/scrub charts (`1x/2x/4x`) in **Sessions** and **Daily** views, optional background logging + finish/fault alerts, and CSV export.
+- **Fault Decoding & Local History**: Readable `HW48XX`/`ZX48XX` fault warnings (color-coded amber for routine events like `E5`/`E11` and red for hardware faults), interactive tap/scrub charts in **Sessions** and **Daily** views, optional background logging + finish/fault alerts, and CSV export.
 - **Extras**: Custom device & preset labels, optional External PWM Fan Curve editor (CAN-Control), raw BLE diagnostic log copy, Light/Dark themes, ID/EN language switch, and in-app GitHub Releases updater.
 
 ---
 
 ## Installation
 
-1. Download `LibreCAN-v2.2.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v2.3.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install on Android 8.0+ (API 26+) and grant Bluetooth permission (no location needed on Android 12+).
 3. Power on your `CAN_`/`CEV_`/`ODM_` or `HWCDQBLE_NIUB` charger and tap **Scan Devices** (or paste a MAC / QR URL via **Connect via MAC / QR Text**).
 
@@ -64,7 +64,7 @@ Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, rem
 3. **Sliders & Optional Fan Curve**: Tap any Preset (1-4) or Charging Mode to adjust with sliders and `-`/`+` buttons. Nothing is sent over BLE until you tap **Apply / Save**.
 <p align="center"><img src="docs/screenshots/03-sliders-fan-curve.png" alt="Preset slider and Fan Curve Editor" width="560" /></p>
 
-4. **Local SQLite History**: Switch between **Sessions** and **Daily** summaries, scrub/zoom charts, inspect decoded faults, or export CSV.
+4. **Local SQLite History**: Switch between **Sessions** and **Daily** summaries, scrub charts, inspect decoded status/fault notes, or export CSV.
 <p align="center"><img src="docs/screenshots/04-history-sqlite.png" alt="History tab" width="280" /></p>
 
 5. **Settings & Updates**: Switch Light/Dark theme, ID/EN language, Auto-Reconnect, electricity tariff, background monitor, and GitHub Releases updates.

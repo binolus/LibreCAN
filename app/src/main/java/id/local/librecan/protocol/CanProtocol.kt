@@ -619,7 +619,12 @@ object CanProtocol {
         141 to ("Sekring output putus" to "Output fuse blown")
     )
 
-    private val STATUS_ONLY_CODES = setOf(48, 90, 128, 129, 130, 133)
+    private val WARNING_EVENT_CODES = setOf(5, 11)
+    private val STATUS_ONLY_CODES = setOf(5, 11, 48, 90, 128, 129, 130, 133)
+
+    fun isHardFaultCode(code: Int): Boolean = code > 0 && code !in STATUS_ONLY_CODES
+
+    fun isWarningEventCode(code: Int): Boolean = code in WARNING_EVENT_CODES
 
     fun faultLabel(code: Int, isIndonesian: Boolean): String {
         val pair = ERROR_CODES[code] ?: ("Kode #$code" to "Code #$code")

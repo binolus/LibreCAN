@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import id.local.librecan.protocol.CanProtocol
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -104,7 +105,7 @@ class TelemetryDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
                 avgPower = list.map { it.outputPower }.average().toFloat(),
                 avgTemp = list.map { it.outputTemp }.average().toFloat(),
                 avgSoc = list.map { it.socPercent }.average().toFloat(),
-                faultCount = list.count { it.faultCode > 0 }
+                faultCount = list.count { CanProtocol.isHardFaultCode(it.faultCode) }
             )
         }
     }

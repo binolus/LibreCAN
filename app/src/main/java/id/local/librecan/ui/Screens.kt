@@ -3183,33 +3183,43 @@ private fun RecordedFaultsCard(
 ) {
     val c = LocalLibreCanColors.current
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val hasHardFault = remember(faultSamples) {
+        faultSamples.any { CanProtocol.isHardFaultCode(it.faultCode) }
+    }
     val grouped = remember(faultSamples) {
         faultSamples.groupBy { it.faultCode }.entries.map { (code, items) ->
             Triple(code, items.first().timestampMs, items.size)
         }
     }
+    val accentColor = if (hasHardFault) c.error else c.warn
+    val containerColor = if (hasHardFault) c.errorBg else c.warnTint
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(c.errorBg)
-            .border(1.dp, c.error.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .background(containerColor)
+            .border(1.dp, accentColor.copy(alpha = 0.40f), RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            text = if (isId) "Penjelasan Fault Tercatat" else "Recorded Fault Details",
+            text = if (hasHardFault) {
+                if (isId) "Penjelasan Fault Tercatat" else "Recorded Fault Details"
+            } else {
+                if (isId) "Catatan Status & Peringatan" else "Status & Warning Notes"
+            },
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = c.error
+            color = accentColor
         )
         grouped.forEach { (code, firstTs, count) ->
             val countSuffix = if (count > 1) " (${count}x)" else ""
+            val rowIsHard = CanProtocol.isHardFaultCode(code)
             Text(
                 text = "${timeFmt.format(Date(firstTs))}  ·  ${CanProtocol.faultLabel(code, isId)}$countSuffix",
                 style = MaterialTheme.typography.bodySmall,
-                color = c.ink
+                color = if (hasHardFault && !rowIsHard) c.inkSecondary else c.ink
             )
         }
     }

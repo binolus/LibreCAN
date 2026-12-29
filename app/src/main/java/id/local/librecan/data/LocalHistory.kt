@@ -1,5 +1,6 @@
 package id.local.librecan.data
 
+import id.local.librecan.protocol.CanProtocol
 import id.local.librecan.protocol.ChargerTelemetry
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -380,7 +381,7 @@ object HistoryAggregator {
                     acEnergyWh = deliveredAcWh,
                     chargeAh = deliveredAh,
                     durationMin = durMin,
-                    faultCount = group.count { it.faultCode > 0 },
+                    faultCount = group.count { CanProtocol.isHardFaultCode(it.faultCode) },
                     deviceId = devKey
                 )
             )
