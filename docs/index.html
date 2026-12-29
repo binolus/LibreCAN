@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LibreCAN - Open-Source Android BLE Controller for Huawei EV Chargers (R4850G2, CAN-Control &amp; HW Smart Charger)</title>
+  <meta name="description" content="LibreCAN is a 1.30 MB clean-room open-source Android BLE controller for Huawei EV chargers (R4850G2, R4875G1, CAN-Control, and HW Smart Charger / hwcdq). Local BLE only, zero cloud telemetry, zero GPS tracking, SQLite history, and GPL-3.0 licensed.">
+  <meta name="keywords" content="LibreCAN, Huawei R4850G2, Huawei R4875G1, Huawei EV charger, CAN-Control alternative, HW Smart Charger, hwcdq, HWCDQBLE_NIUB, Android BLE charger controller, EV charger Android app, open source">
+  <meta name="author" content="binolus">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://binolus.github.io/LibreCAN/">
+
+  <!-- Open Graph / Social -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://binolus.github.io/LibreCAN/">
+  <meta property="og:title" content="LibreCAN - Open-Source Android BLE Controller for Huawei EV Chargers">
+  <meta property="og:description" content="1.30 MB native Android controller for Huawei R4850G2/R4875G1 (CAN-Control &amp; HW Smart Charger / hwcdq). 100% local BLE, zero telemetry, zero GPS.">
+  <meta property="og:image" content="https://binolus.github.io/LibreCAN/screenshots/02-monitor-safety.png">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="LibreCAN - Open-Source Android BLE Controller for Huawei EV Chargers">
+  <meta name="twitter:description" content="1.30 MB native Android controller for CAN-Control and HW Smart Charger (hwcdq). Local BLE only, zero cloud telemetry.">
+  <meta name="twitter:image" content="https://binolus.github.io/LibreCAN/screenshots/02-monitor-safety.png">
+
+  <!-- Google Search Console: paste your verification meta tag here when ready -->
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "LibreCAN",
+    "operatingSystem": "Android 8.0+",
+    "applicationCategory": "UtilitiesApplication",
+    "softwareVersion": "2.3",
+    "fileSize": "1.30MB",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "url": "https://binolus.github.io/LibreCAN/",
+    "downloadUrl": "https://github.com/binolus/LibreCAN/releases/latest",
+    "codeRepository": "https://github.com/binolus/LibreCAN",
+    "description": "Clean-room native Android BLE controller for Huawei EV chargers supporting CAN-Control (CAN_/CEV_/ODM_) and HW Smart Charger (HWCDQBLE_NIUB / hwcdq). Local BLE only with zero cloud telemetry or GPS tracking.",
+    "author": {
+      "@type": "Person",
+      "name": "binolus",
+      "url": "https://github.com/binolus"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --canvas: #F4F5F7;
+      --surface: #FFFFFF;
+      --panel: #EBEEF2;
+      --ink: #12161C;
+      --ink-sec: #4A5463;
+      --ink-tert: #5F6B7C;
+      --divider: #E1E5EC;
+      --border: #C7CFD9;
+      --accent: #005FCC;
+      --accent-hover: #004CA6;
+      --accent-tint: #E8F1FC;
+      --on-accent: #FFFFFF;
+      --ok: #0F7A3E;
+      --ok-tint: #E6F5EC;
+      --warn: #B45309;
+      --warn-tint: #FEF3C7;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-pill: 999px;
+      --max-w: 1020px;
+    }
+
+    [data-theme="dark"] {
+      --canvas: #111317;
+      --surface: #1A1E24;
+      --panel: #232830;
+      --ink: #F3F5F8;
+      --ink-sec: #A7B1C0;
+      --ink-tert: #8794A6;
+      --divider: #2A303B;
+      --border: #38404F;
+      --accent: #58A6FF;
+      --accent-hover: #79B8FF;
+      --accent-tint: #172B44;
+      --on-accent: #0A0E14;
+      --ok: #34D399;
+      --ok-tint: #113026;
+      --warn: #FBBF24;
+      --warn-tint: #33270F;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      overflow-x: hidden;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .container {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Sticky Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--divider);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 60px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .brand:hover { text-decoration: none; }
+
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      background: var(--ok-tint);
+      color: var(--ok);
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .ctrl-btn:hover { background: var(--panel); text-decoration: none; }
+
+    /* Hero */
+    .hero {
+      padding: 44px 0 36px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+      gap: 36px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-tint);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 4.4vw, 42px);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+
+    .lead {
+      margin: 0 0 24px;
+      font-size: 16px;
+      color: var(--ink-sec);
+      max-width: 56ch;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+
+    .btn-primary, .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 0 22px;
+      border-radius: var(--radius-pill);
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 0.15s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--on-accent);
+      border: 1px solid transparent;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      text-decoration: none;
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: var(--panel);
+      text-decoration: none;
+    }
+
+    .spec-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .spec-well {
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .spec-label {
+      display: block;
+      font-size: 12px;
+      color: var(--ink-tert);
+      margin-bottom: 2px;
+    }
+
+    .spec-value {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-media {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .preview-frame {
+      width: 100%;
+      max-width: 280px;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .preview-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .media-caption {
+      font-size: 13px;
+      color: var(--ink-sec);
+      text-align: center;
+    }
+
+    /* Sections */
+    section {
+      padding: 28px 0;
+    }
+
+    .section-kicker {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-tert);
+      margin: 0 0 6px;
+    }
+
+    h2 {
+      margin: 0 0 16px;
+      font-size: 24px;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .feature-card h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      color: var(--ink);
+    }
+
+    .feature-card p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-sec);
+    }
+
+    /* Comparison Table */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: var(--radius-lg);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 600px;
+      font-size: 14px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--divider);
+      vertical-align: top;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    th {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-sec);
+      background: var(--panel);
+    }
+
+    td.col-librecan, th.col-librecan {
+      background: var(--accent-tint);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    th.col-librecan { color: var(--accent); }
+
+    /* Screenshots strip */
+    .shot-strip {
+      display: flex;
+      gap: 14px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      scroll-snap-type: x proximity;
+    }
+
+    .shot-item {
+      flex: 0 0 auto;
+      width: 240px;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: var(--radius-lg);
+      padding: 12px;
+      scroll-snap-align: start;
+    }
+
+    .shot-item.wide { width: 420px; }
+
+    .shot-item img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 10px;
+      border: 1px solid var(--divider);
+      margin-bottom: 8px;
+    }
+
+    .shot-item figcaption {
+      font-size: 13px;
+      color: var(--ink-sec);
+    }
+
+    /* Install & Privacy grid */
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    ol.steps {
+      margin: 0;
+      padding-left: 20px;
+      display: grid;
+      gap: 10px;
+      font-size: 14px;
+      color: var(--ink-sec);
+    }
+
+    ol.steps strong { color: var(--ink); }
+
+    ul.perm-list {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 8px;
+      font-size: 14px;
+      color: var(--ink-sec);
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--ink);
+    }
+
+    footer {
+      margin-top: 28px;
+      border-top: 1px solid var(--divider);
+      background: var(--surface);
+      padding: 24px 0 36px;
+      font-size: 13px;
+      color: var(--ink-sec);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    @media (max-width: 780px) {
+      .hero { padding: 28px 0 24px; }
+      .hero-grid { grid-template-columns: 1fr; gap: 24px; }
+      .feature-grid, .two-col { grid-template-columns: 1fr; }
+      .spec-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .shot-item.wide { width: 310px; }
+    }
+
+    @media (max-width: 440px) {
+      .spec-strip { grid-template-columns: 1fr; }
+      .topbar-actions { gap: 6px; }
+      .ctrl-btn { padding: 0 10px; font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <span>LibreCAN</span>
+        <span class="brand-badge" id="version-badge">v2.3</span>
+      </a>
+      <div class="topbar-actions">
+        <button type="button" class="ctrl-btn" id="lang-toggle" aria-label="Switch language">ID</button>
+        <button type="button" class="ctrl-btn" id="theme-toggle" aria-label="Toggle dark theme">Dark</button>
+        <a class="ctrl-btn" href="https://github.com/binolus/LibreCAN" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow" data-en="Huawei R4850G2 / R4875G1 · CAN-Control &amp; HW Smart Charger" data-id="Huawei R4850G2 / R4875G1 · CAN-Control &amp; HW Smart Charger">
+            Huawei R4850G2 / R4875G1 · CAN-Control &amp; HW Smart Charger
+          </div>
+          <h1 data-en="Local-Only Android Controller for Huawei EV Chargers" data-id="Kontroler Android BLE Lokal untuk Charger EV Huawei">
+            Local-Only Android Controller for Huawei EV Chargers
+          </h1>
+          <p class="lead"
+             data-en="LibreCAN is a 1.30 MB clean-room native Kotlin replacement for CAN-Control and HW Smart Charger (hwcdq). Control voltage, current, two-stage charging, and auto-shutdown over local Bluetooth with zero cloud telemetry, zero GPS tracking, and no repeated QR scans."
+             data-id="LibreCAN adalah pengganti clean-room native Kotlin berukuran 1,30 MB untuk aplikasi CAN-Control dan HW Smart Charger (hwcdq). Atur tegangan, arus, two-stage, dan mati otomatis lewat Bluetooth lokal tanpa telemetri cloud, tanpa GPS, dan tanpa scan QR berulang.">
+            LibreCAN is a 1.30 MB clean-room native Kotlin replacement for CAN-Control and HW Smart Charger (hwcdq). Control voltage, current, two-stage charging, and auto-shutdown over local Bluetooth with zero cloud telemetry, zero GPS tracking, and no repeated QR scans.
+          </p>
+          <div class="cta-row">
+            <a class="btn-primary" id="download-btn" href="https://github.com/binolus/LibreCAN/releases/latest" rel="noopener"
+               data-en="Download APK (v2.3)" data-id="Unduh APK (v2.3)">Download APK (v2.3)</a>
+            <a class="btn-secondary" href="https://github.com/binolus/LibreCAN" rel="noopener"
+               data-en="View Source on GitHub" data-id="Lihat Kode di GitHub">View Source on GitHub</a>
+          </div>
+          <div class="spec-strip">
+            <div class="spec-well">
+              <span class="spec-label" data-en="Signed APK" data-id="Ukuran APK">Signed APK</span>
+              <span class="spec-value">1.30 MB</span>
+            </div>
+            <div class="spec-well">
+              <span class="spec-label" data-en="Cloud &amp; GPS" data-id="Cloud &amp; GPS">Cloud &amp; GPS</span>
+              <span class="spec-value" data-en="None" data-id="Nihil">None</span>
+            </div>
+            <div class="spec-well">
+              <span class="spec-label" data-en="License" data-id="Lisensi">License</span>
+              <span class="spec-value">GPL-3.0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-media">
+          <a class="preview-frame" href="preview/librecan-v150-portrait.mp4" aria-label="Watch full LibreCAN portrait UI walkthrough">
+            <img src="preview/librecan-v150-preview.gif" alt="LibreCAN Android EV charger controller UI preview" width="280" height="498">
+          </a>
+          <div class="media-caption">
+            <a href="preview/librecan-v150-portrait.mp4" data-en="Watch full 1080x1920 walkthrough (2.0 MB MP4)" data-id="Tonton video penuh 1080x1920 (2,0 MB MP4)">
+              Watch full 1080x1920 walkthrough (2.0 MB MP4)
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="compare-heading">
+      <div class="container">
+        <p class="section-kicker" data-en="Why LibreCAN" data-id="Perbandingan">Why LibreCAN</p>
+        <h2 id="compare-heading" data-en="Compared to Stock Companion Apps" data-id="Dibandingkan Aplikasi Bawaan">Compared to Stock Companion Apps</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-en="Metric" data-id="Aspek">Metric</th>
+                <th>CAN-Control (v2.2.6)</th>
+                <th>HW Smart Charger</th>
+                <th class="col-librecan">LibreCAN (v2.3)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-en="APK Size" data-id="Ukuran APK">APK Size</td>
+                <td>103.37 MB (WeChat Mini Program)</td>
+                <td>9.46 MB (Flutter + HMS ScanKit)</td>
+                <td class="col-librecan">1.30 MB (Native Kotlin)</td>
+              </tr>
+              <tr>
+                <td data-en="Cloud / GPS" data-id="Cloud / GPS">Cloud / GPS</td>
+                <td data-en="Always-on cancontrol.cn + GPS upload" data-id="WebSocket cancontrol.cn + unggah GPS">Always-on cancontrol.cn + GPS upload</td>
+                <td data-en="Calls niub.cc API" data-id="Memanggil API niub.cc">Calls niub.cc API</td>
+                <td class="col-librecan" data-en="None (100% local BLE)" data-id="Tidak ada (100% BLE lokal)">None (100% local BLE)</td>
+              </tr>
+              <tr>
+                <td data-en="Connection" data-id="Koneksi">Connection</td>
+                <td>BLE scan (<code>0xFFF0</code>)</td>
+                <td data-en="Must scan LCD QR every launch" data-id="Harus scan QR layar tiap buka app">Must scan LCD QR every launch</td>
+                <td class="col-librecan" data-en="Auto-detect BLE + Auto-Reconnect (optional MAC/QR)" data-id="Auto-deteksi BLE + Auto-Reconnect (opsional MAC/QR)">Auto-detect BLE + Auto-Reconnect (optional MAC/QR)</td>
+              </tr>
+              <tr>
+                <td data-en="Permissions" data-id="Izin">Permissions</td>
+                <td data-en="25 (camera, contacts, mic, GPS)" data-id="25 izin (kamera, kontak, mik, GPS)">25 (camera, contacts, mic, GPS)</td>
+                <td data-en="Camera, storage, Bluetooth" data-id="Kamera, penyimpanan, Bluetooth">Camera, storage, Bluetooth</td>
+                <td class="col-librecan" data-en="BLE only (+ optional alerts/updater)" data-id="BLE saja (+ notif/updater opsional)">BLE only (+ optional alerts/updater)</td>
+              </tr>
+              <tr>
+                <td data-en="History" data-id="Riwayat">History</td>
+                <td data-en="Cloud-only" data-id="Cloud saja">Cloud-only</td>
+                <td data-en="None" data-id="Tidak ada">None</td>
+                <td class="col-librecan" data-en="Local SQLite (Sessions &amp; Daily) + CSV" data-id="SQLite lokal (Per Sesi &amp; Harian) + CSV">Local SQLite (Sessions &amp; Daily) + CSV</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="features-heading">
+      <div class="container">
+        <p class="section-kicker" data-en="Capabilities" data-id="Fitur Utama">Capabilities</p>
+        <h2 id="features-heading" data-en="Built for Daily EV Charging" data-id="Dirancang untuk Pengisian EV Harian">Built for Daily EV Charging</h2>
+        <div class="feature-grid">
+          <article class="card feature-card">
+            <h3 data-en="Multi-Protocol BLE Discovery" data-id="BLE Multi-Protokol Otomatis">Multi-Protocol BLE Discovery</h3>
+            <p data-en="Auto-detects CAN-Control (CAN_, CEV_, ODM_ via 0xFFF0) and HW Smart Charger (HWCDQBLE_NIUB / Mfg 0x6666 via 0xFFE1). Reads voltage, current, and power limits straight from hardware and remembers your charger for Auto-Reconnect."
+               data-id="Otomatis mengenali CAN-Control (CAN_, CEV_, ODM_ di 0xFFF0) dan HW Smart Charger (HWCDQBLE_NIUB / Mfg 0x6666 di 0xFFE1). Membaca batas tegangan, arus, dan daya langsung dari hardware serta menyimpan perangkat untuk Auto-Reconnect.">
+              Auto-detects CAN-Control (CAN_, CEV_, ODM_ via 0xFFF0) and HW Smart Charger (HWCDQBLE_NIUB / Mfg 0x6666 via 0xFFE1). Reads voltage, current, and power limits straight from hardware and remembers your charger for Auto-Reconnect.
+            </p>
+          </article>
+          <article class="card feature-card">
+            <h3 data-en="Live Telemetry, DC/AC kWh &amp; ETA" data-id="Telemetri Live, kWh DC/AC &amp; ETA">Live Telemetry, DC/AC kWh &amp; ETA</h3>
+            <p data-en="Real-time output/input V, A, W, Hz, efficiency, dual temperatures, Est. SOC with toggleable animated battery gauge, session/total DC and AC kWh, electricity cost estimate (Rp/kWh), and persistent dual-mode Charge ETA."
+               data-id="Pembacaan real-time V, A, W, Hz output/input, efisiensi, dua suhu, Est. SOC + grafis baterai animasi, akumulasi kWh DC &amp; AC, estimasi biaya listrik (Rp/kWh), serta Est. Selesai mode Otomatis maupun Presisi SOC motor.">
+              Real-time output/input V, A, W, Hz, efficiency, dual temperatures, Est. SOC with toggleable animated battery gauge, session/total DC and AC kWh, electricity cost estimate (Rp/kWh), and persistent dual-mode Charge ETA.
+            </p>
+          </article>
+          <article class="card feature-card">
+            <h3 data-en="Safety-First Bottom Sheet Controls" data-id="Kontrol Aman Berbasis Bottom Sheet">Safety-First Bottom Sheet Controls</h3>
+            <p data-en="Read-Only Safety Lock enabled by default on connect, confirmation sheets before toggling DC output, and apply-on-confirm ruler sliders for Presets 1-4, Two-Stage, Power Limit, Soft Start, and native hardware Auto-Shutdown on Cutoff."
+               data-id="Kunci Baca-Saja aktif bawaan saat terhubung, konfirmasi sebelum menyalakan/mematikan output DC, serta bottom sheet slider berskala penggaris (apply-on-confirm) untuk Preset 1-4, Two-Stage, Batas Daya, Soft Start, dan Mati Otomatis Saat Cutoff.">
+              Read-Only Safety Lock enabled by default on connect, confirmation sheets before toggling DC output, and apply-on-confirm ruler sliders for Presets 1-4, Two-Stage, Power Limit, Soft Start, and native hardware Auto-Shutdown on Cutoff.
+            </p>
+          </article>
+          <article class="card feature-card">
+            <h3 data-en="Readable Faults, Local SQLite &amp; CSV" data-id="Status Jelas, SQLite Lokal &amp; CSV">Readable Faults, Local SQLite &amp; CSV</h3>
+            <p data-en="Color-coded amber status notes for routine events (E11 module shutdown, E5 AC lost) and red warnings for hardware faults. Full-width scrubbable charts in Sessions and Daily views, optional background logging, and CSV export."
+               data-id="Status kuning untuk kejadian normal (E11 modul mati, E5 input AC padam) dan peringatan merah khusus gangguan hardware. Grafik penuh yang bisa digeser pada mode Per Sesi &amp; Harian, perekaman latar opsional, dan ekspor CSV.">
+              Color-coded amber status notes for routine events (E11 module shutdown, E5 AC lost) and red warnings for hardware faults. Full-width scrubbable charts in Sessions and Daily views, optional background logging, and CSV export.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="screens-heading">
+      <div class="container">
+        <p class="section-kicker" data-en="Interface" data-id="Tampilan">Interface</p>
+        <h2 id="screens-heading" data-en="App Screenshots" data-id="Tangkapan Layar">App Screenshots</h2>
+        <div class="shot-strip">
+          <figure class="shot-item">
+            <img src="screenshots/01-scan-connect.png" alt="LibreCAN Bluetooth device scanner screen" loading="lazy">
+            <figcaption data-en="1. Auto-detect CAN &amp; HWCDQ BLE devices" data-id="1. Deteksi otomatis perangkat BLE CAN &amp; HWCDQ">1. Auto-detect CAN &amp; HWCDQ BLE devices</figcaption>
+          </figure>
+          <figure class="shot-item">
+            <img src="screenshots/02-monitor-safety.png" alt="LibreCAN Monitor telemetry and safety lock screen" loading="lazy">
+            <figcaption data-en="2. Live telemetry, DC/AC kWh &amp; Safety Lock" data-id="2. Telemetri live, kWh DC/AC &amp; Kunci Baca-Saja">2. Live telemetry, DC/AC kWh &amp; Safety Lock</figcaption>
+          </figure>
+          <figure class="shot-item wide">
+            <img src="screenshots/03-sliders-fan-curve.png" alt="LibreCAN preset slider and optional PWM fan curve editor" loading="lazy">
+            <figcaption data-en="3. Apply-on-confirm sliders &amp; optional PWM fan curve" data-id="3. Slider apply-on-confirm &amp; kurva kipas PWM opsional">3. Apply-on-confirm sliders &amp; optional PWM fan curve</figcaption>
+          </figure>
+          <figure class="shot-item">
+            <img src="screenshots/04-history-sqlite.png" alt="LibreCAN local SQLite charging history screen" loading="lazy">
+            <figcaption data-en="4. Local SQLite Sessions &amp; Daily charts" data-id="4. Grafik SQLite lokal Per Sesi &amp; Harian">4. Local SQLite Sessions &amp; Daily charts</figcaption>
+          </figure>
+          <figure class="shot-item wide">
+            <img src="screenshots/05-settings-updates.png" alt="LibreCAN settings and GitHub Releases updater screen" loading="lazy">
+            <figcaption data-en="5. Settings, offline BLE diagnostics &amp; GitHub updater" data-id="5. Setelan, diagnostik BLE offline &amp; updater GitHub">5. Settings, offline BLE diagnostics &amp; GitHub updater</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="install-heading">
+      <div class="container">
+        <div class="two-col">
+          <div class="card">
+            <p class="section-kicker" data-en="Quick Start" data-id="Cara Pasang">Quick Start</p>
+            <h2 id="install-heading" data-en="Installation" data-id="Instalasi">Installation</h2>
+            <ol class="steps">
+              <li data-en="Download the latest signed APK from GitHub Releases." data-id="Unduh APK bertanda tangan terbaru dari GitHub Releases.">Download the latest signed APK from GitHub Releases.</li>
+              <li data-en="Install on Android 8.0+ (API 26+) and grant Bluetooth permission (no location permission needed on Android 12+)." data-id="Pasang di Android 8.0+ (API 26+) dan izinkan Bluetooth (Android 12+ tidak meminta izin lokasi).">Install on Android 8.0+ (API 26+) and grant Bluetooth permission (no location permission needed on Android 12+).</li>
+              <li data-en="Power on your CAN_/CEV_/ODM_ or HWCDQBLE_NIUB module, tap Scan Devices (or paste a MAC / QR URL), and enable Auto-Reconnect in Settings." data-id="Nyalakan modul CAN_/CEV_/ODM_ atau HWCDQBLE_NIUB, tekan Pindai Perangkat (atau tempel MAC / URL QR), lalu aktifkan Sambung Otomatis di Setelan.">Power on your CAN_/CEV_/ODM_ or HWCDQBLE_NIUB module, tap Scan Devices (or paste a MAC / QR URL), and enable Auto-Reconnect in Settings.</li>
+            </ol>
+          </div>
+          <div class="card">
+            <p class="section-kicker" data-en="Privacy" data-id="Privasi">Privacy</p>
+            <h2 data-en="Minimal Permissions" data-id="Izin Minimal">Minimal Permissions</h2>
+            <ul class="perm-list">
+              <li><code>BLUETOOTH_SCAN</code> (<span data-en="neverForLocation" data-id="tanpa lokasi">neverForLocation</span>) &amp; <code>BLUETOOTH_CONNECT</code>: <span data-en="Local BLE discovery and control." data-id="Pemindaian dan kontrol BLE lokal.">Local BLE discovery and control.</span></li>
+              <li><code>FOREGROUND_SERVICE</code> &amp; <code>POST_NOTIFICATIONS</code>: <span data-en="Optional background SQLite logging and finish/fault alerts." data-id="Opsional untuk perekaman latar SQLite dan notifikasi selesai/fault.">Optional background SQLite logging and finish/fault alerts.</span></li>
+              <li><code>INTERNET</code>: <span data-en="Used only when checking GitHub Releases updates. Zero analytics or telemetry." data-id="Hanya dipakai saat cek pembaruan GitHub Releases. Nihil analitik maupun telemetri.">Used only when checking GitHub Releases updates. Zero analytics or telemetry.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:var(--ink);">LibreCAN</strong> ·
+        <span data-en="Independent clean-room project, not affiliated with Huawei, CAN-Control, or HW Smart Charger. Licensed under GPL-3.0."
+              data-id="Proyek clean-room independen, tidak berafiliasi dengan Huawei, CAN-Control, maupun HW Smart Charger. Lisensi GPL-3.0.">
+          Independent clean-room project, not affiliated with Huawei, CAN-Control, or HW Smart Charger. Licensed under GPL-3.0.
+        </span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/binolus/LibreCAN" rel="noopener">GitHub</a>
+        <a href="https://github.com/binolus/LibreCAN/releases" rel="noopener">Releases</a>
+        <a href="https://github.com/binolus/LibreCAN/issues" rel="noopener">Issues</a>
+        <a href="https://github.com/binolus/LibreCAN/blob/main/LICENSE" rel="noopener">GPL-3.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var lang = (navigator.language || "").toLowerCase().startsWith("id") ? "id" : "en";
+      var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      var latestTag = "v2.3";
+
+      var langBtn = document.getElementById("lang-toggle");
+      var themeBtn = document.getElementById("theme-toggle");
+      var dlBtn = document.getElementById("download-btn");
+      var verBadge = document.getElementById("version-badge");
+
+      function applyLang() {
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-en][data-id]").forEach(function (el) {
+          el.textContent = el.getAttribute("data-" + lang);
+        });
+        langBtn.textContent = lang === "id" ? "EN" : "ID";
+        updateDownloadText();
+      }
+
+      function updateDownloadText() {
+        dlBtn.textContent = lang === "id" ? ("Unduh APK (" + latestTag + ")") : ("Download APK (" + latestTag + ")");
+        verBadge.textContent = latestTag;
+      }
+
+      function applyTheme() {
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        themeBtn.textContent = dark ? (lang === "id" ? "Terang" : "Light") : (lang === "id" ? "Gelap" : "Dark");
+      }
+
+      langBtn.addEventListener("click", function () {
+        lang = lang === "id" ? "en" : "id";
+        applyLang();
+        applyTheme();
+      });
+
+      themeBtn.addEventListener("click", function () {
+        dark = !dark;
+        applyTheme();
+      });
+
+      applyLang();
+      applyTheme();
+
+      // Keep download button synced with the newest GitHub Release automatically
+      fetch("https://api.github.com/repos/binolus/LibreCAN/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.tag_name) return;
+          latestTag = data.tag_name;
+          var apk = Array.isArray(data.assets) ? data.assets.find(function (a) { return /\.apk$/i.test(a.name || ""); }) : null;
+          if (apk && apk.browser_download_url) {
+            dlBtn.href = apk.browser_download_url;
+          } else if (data.html_url) {
+            dlBtn.href = data.html_url;
+          }
+          updateDownloadText();
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>
