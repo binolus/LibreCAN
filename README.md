@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README.id.md)
 
-**A 1.24 MB native Android controller for Huawei EV chargers (`CAN-Control` & `HW Smart Charger`). Local BLE only, zero cloud telemetry, zero GPS tracking.**
+**A 1.30 MB native Android controller for Huawei EV chargers (`CAN-Control` & `HW Smart Charger`). Local BLE only, zero cloud telemetry, zero GPS tracking.**
 
 [![Latest Release](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK_Size-1.24_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK_Size-1.30_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#installation)
 [![Telemetry](https://img.shields.io/badge/Cloud_Telemetry-None-137333?style=flat-square)](#privacy-and-permissions)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-262626?style=flat-square)](LICENSE)
@@ -24,9 +24,9 @@
 
 Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, remote telemetry, or annoying reconnect friction. LibreCAN is a clean-room native Kotlin + Jetpack Compose replacement built strictly for local BLE control.
 
-| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.1) |
+| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.2) |
 |---|---|---|---|
-| **APK Size** | 103.37 MB (WeChat Mini Program) | 9.46 MB (Flutter + HMS ScanKit) | **1.24 MB** (Native Kotlin) |
+| **APK Size** | 103.37 MB (WeChat Mini Program) | 9.46 MB (Flutter + HMS ScanKit) | **1.30 MB** (Native Kotlin) |
 | **Cloud / GPS** | Always-on `cancontrol.cn` + GPS upload | Calls `niub.cc` API | **None** |
 | **Connection** | BLE scan (`FFF0`) | Must scan LCD QR every launch | **Auto-detect BLE + Auto-Reconnect** (optional MAC/QR paste) |
 | **Permissions** | 25 (camera, contacts, mic, GPS) | Camera, storage, Bluetooth | BLE only (+ optional notif/updater) |
@@ -38,7 +38,7 @@ Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, rem
 
 - **Multi-Protocol BLE**: Auto-detects `CAN-Control` (`CAN_`, `CEV_`, `ODM_` via `0xFFF0`) and `HW Smart Charger` (`HWCDQBLE_NIUB` / Mfg `0x6666` via `0xFFE1`), reading hardware voltage, current, and power limits directly from the module.
 - **Live Telemetry & DC/AC kWh**: Output/input V, A, W, Hz, efficiency, dual temps, `Est. SOC` + toggleable animated battery gauge, session/total **DC & AC `kWh`**, AC-based electricity cost (`Rp/kWh`), and persistent **Charge ETA** (Auto or Motor SOC Precision).
-- **Safety-First Controls**: Default **Read-Only Safety Lock**, ON/OFF confirmation dialog, and apply-on-confirm sliders for **Presets 1-4**, **Two-Stage**, **Power Limit**, **Soft Start**, and native hardware **Auto-Shutdown on Cutoff**.
+- **Safety-First Controls**: Default **Read-Only Safety Lock**, bottom-sheet ON/OFF confirmation, and tactile ruler-tick bottom-sheet sliders (apply-on-confirm) for **Presets 1-4**, **Two-Stage**, **Power Limit**, **Soft Start**, and native hardware **Auto-Shutdown on Cutoff**.
 - **Fault Decoding & Local History**: Readable `HW48XX`/`ZX48XX` fault warnings, interactive zoom/scrub charts (`1x/2x/4x`) in **Sessions** and **Daily** views, optional background logging + finish/fault alerts, and CSV export.
 - **Extras**: Custom device & preset labels, optional External PWM Fan Curve editor (CAN-Control), raw BLE diagnostic log copy, Light/Dark themes, ID/EN language switch, and in-app GitHub Releases updater.
 
@@ -46,7 +46,7 @@ Stock companion apps for Huawei EV charger BLE modules carry heavy runtimes, rem
 
 ## Installation
 
-1. Download `LibreCAN-v2.1.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Download `LibreCAN-v2.2.apk` from [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Install on Android 8.0+ (API 26+) and grant Bluetooth permission (no location needed on Android 12+).
 3. Power on your `CAN_`/`CEV_`/`ODM_` or `HWCDQBLE_NIUB` charger and tap **Scan Devices** (or paste a MAC / QR URL via **Connect via MAC / QR Text**).
 

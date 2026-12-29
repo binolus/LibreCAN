@@ -21,21 +21,30 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -197,8 +206,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val updateChecker = remember { GitHubUpdateChecker(this) }
             val appVersion = remember {
-                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1" }
-                    .getOrDefault("2.1")
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2" }
+                    .getOrDefault("2.2")
             }
 
             // Persist motor SOC calibration across BLE disconnects / app restarts.
@@ -518,22 +527,70 @@ class MainActivity : ComponentActivity() {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp)
+                            .height(54.dp)
                             .padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "LibreCAN",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (lang == AppLang.ID) "Lokal" else "Offline",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "LibreCAN",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (lang == AppLang.ID) "Lokal" else "Offline",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(c.panel)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                        val connected = state.connectionState == ConnectionState.READY
+                        val pillBg = when {
+                            connected && state.telemetry.outputOn -> c.okTint
+                            state.scanning || state.connectionState == ConnectionState.CONNECTING -> c.accentTint
+                            else -> c.panel
+                        }
+                        val pillFg = when {
+                            connected && state.telemetry.outputOn -> c.ok
+                            state.scanning || state.connectionState == ConnectionState.CONNECTING -> c.accent
+                            else -> c.inkSecondary
+                        }
+                        val pillText = when {
+                            connected && state.telemetry.outputOn -> "ON"
+                            connected -> "OFF"
+                            state.connectionState == ConnectionState.CONNECTING -> if (lang == AppLang.ID) "KONEK" else "LINK"
+                            state.scanning -> "SCAN"
+                            else -> if (lang == AppLang.ID) "SIAGA" else "IDLE"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(pillBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(pillFg)
+                            )
+                            Text(
+                                text = pillText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = pillFg
+                            )
+                        }
                     }
                     HorizontalDivider(color = c.divider, thickness = 1.dp)
 
@@ -612,7 +669,12 @@ class MainActivity : ComponentActivity() {
                             HorizontalDivider(color = c.divider, thickness = 1.dp)
                         }
                         Box(modifier = Modifier.weight(1f)) {
-                            when (currentTab) {
+                            Crossfade(
+                                targetState = currentTab,
+                                animationSpec = tween(durationMillis = 160),
+                                label = "tabCrossfade"
+                            ) { activeTab ->
+                            when (activeTab) {
                                 0 -> ScannerScreen(
                                     state = state,
                                     lang = lang,
@@ -792,6 +854,7 @@ class MainActivity : ComponentActivity() {
                                     onClearAllHistory = { bleManager.clearHistory() }
                                 )
                             }
+                            }
                         }
 
                         // 4-tab bottom navigation (Devices, Monitor, History, Settings)
@@ -857,126 +920,147 @@ private fun BottomTabBar(
     } else {
         listOf("Devices", "Monitor", "History", "Settings")
     }
-    Row(
+    val safeTab = currentTab.coerceIn(0, labels.lastIndex)
+
+    // Spring-sliding pill indicator adapted from Open UI 1975833472 (Family Bottom Navigation)
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(60.dp)
-            .background(c.canvas),
-        verticalAlignment = Alignment.CenterVertically
+            .background(c.surfaceSoft)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        labels.forEachIndexed { idx, label ->
-            val selected = idx == currentTab
-            val tint = if (selected) c.accent else c.inkSecondary
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+        ) {
+            val slotWidth = maxWidth / labels.size
+            val pillOffset by animateDpAsState(
+                targetValue = slotWidth * safeTab,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "bottomNavPill"
+            )
+
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(60.dp)
-                    .clickable {
-                        if (!selected) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(idx)
-                        }
-                    },
-                contentAlignment = Alignment.Center
+                    .offset(x = pillOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(c.accentTint)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (selected) {
+                labels.forEachIndexed { idx, label ->
+                    val selected = idx == safeTab
+                    val tint = if (selected) c.accent else c.inkTertiary
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth(0.46f)
-                            .height(2.dp)
-                            .background(c.accent)
-                    )
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box {
-                        Canvas(modifier = Modifier.size(20.dp)) {
-                            val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            val w = size.width
-                            val h = size.height
-                            when (idx) {
-                                0 -> {
-                                    // BLE signal icon
-                                    drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(w / 2f, h * 0.72f))
-                                    val arc1 = Path().apply {
-                                        moveTo(w * 0.28f, h * 0.50f)
-                                        quadraticTo(w / 2f, h * 0.28f, w * 0.72f, h * 0.50f)
-                                    }
-                                    val arc2 = Path().apply {
-                                        moveTo(w * 0.14f, h * 0.34f)
-                                        quadraticTo(w / 2f, h * 0.04f, w * 0.86f, h * 0.34f)
-                                    }
-                                    drawPath(arc1, tint, style = stroke)
-                                    drawPath(arc2, tint, style = stroke)
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                if (!selected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(idx)
                                 }
-                                1 -> {
-                                    // Meter/gauge icon
-                                    drawCircle(tint, radius = w * 0.42f, center = Offset(w / 2f, h / 2f), style = stroke)
-                                    drawLine(
-                                        tint,
-                                        start = Offset(w / 2f, h / 2f),
-                                        end = Offset(w * 0.72f, h * 0.30f),
-                                        strokeWidth = 1.8.dp.toPx(),
-                                        cap = StrokeCap.Round
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box {
+                                Canvas(modifier = Modifier.size(19.dp)) {
+                                    val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    val w = size.width
+                                    val h = size.height
+                                    when (idx) {
+                                        0 -> {
+                                            drawCircle(tint, radius = 2.1.dp.toPx(), center = Offset(w / 2f, h * 0.72f))
+                                            val arc1 = Path().apply {
+                                                moveTo(w * 0.28f, h * 0.50f)
+                                                quadraticTo(w / 2f, h * 0.28f, w * 0.72f, h * 0.50f)
+                                            }
+                                            val arc2 = Path().apply {
+                                                moveTo(w * 0.14f, h * 0.34f)
+                                                quadraticTo(w / 2f, h * 0.04f, w * 0.86f, h * 0.34f)
+                                            }
+                                            drawPath(arc1, tint, style = stroke)
+                                            drawPath(arc2, tint, style = stroke)
+                                        }
+                                        1 -> {
+                                            drawCircle(tint, radius = w * 0.42f, center = Offset(w / 2f, h / 2f), style = stroke)
+                                            drawLine(
+                                                tint,
+                                                start = Offset(w / 2f, h / 2f),
+                                                end = Offset(w * 0.72f, h * 0.30f),
+                                                strokeWidth = 1.8.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+                                        2 -> {
+                                            val line = Path().apply {
+                                                moveTo(w * 0.12f, h * 0.75f)
+                                                lineTo(w * 0.38f, h * 0.50f)
+                                                lineTo(w * 0.60f, h * 0.62f)
+                                                lineTo(w * 0.88f, h * 0.24f)
+                                            }
+                                            drawPath(line, tint, style = stroke)
+                                            drawLine(tint, Offset(w * 0.12f, h * 0.84f), Offset(w * 0.88f, h * 0.84f), 1.4.dp.toPx(), StrokeCap.Round)
+                                        }
+                                        else -> {
+                                            val cx = w / 2f
+                                            val cy = h / 2f
+                                            drawCircle(tint, radius = w * 0.20f, center = Offset(cx, cy), style = stroke)
+                                            drawCircle(tint, radius = w * 0.36f, center = Offset(cx, cy), style = stroke)
+                                            for (k in 0 until 6) {
+                                                val rad = Math.toRadians(k * 60.0)
+                                                val x1 = cx + (w * 0.36f * cos(rad)).toFloat()
+                                                val y1 = cy + (h * 0.36f * sin(rad)).toFloat()
+                                                val x2 = cx + (w * 0.48f * cos(rad)).toFloat()
+                                                val y2 = cy + (h * 0.48f * sin(rad)).toFloat()
+                                                drawLine(tint, Offset(x1, y1), Offset(x2, y2), 1.8.dp.toPx(), StrokeCap.Round)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (idx == 1 && hasHardFault) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(c.error)
                                     )
                                 }
-                                2 -> {
-                                    // Trend chart icon
-                                    val line = Path().apply {
-                                        moveTo(w * 0.12f, h * 0.75f)
-                                        lineTo(w * 0.38f, h * 0.50f)
-                                        lineTo(w * 0.60f, h * 0.62f)
-                                        lineTo(w * 0.88f, h * 0.24f)
-                                    }
-                                    drawPath(line, tint, style = stroke)
-                                    drawLine(tint, Offset(w * 0.12f, h * 0.84f), Offset(w * 0.88f, h * 0.84f), 1.4.dp.toPx(), StrokeCap.Round)
-                                }
-                                else -> {
-                                    // Minimal 6-tooth gear icon
-                                    val cx = w / 2f
-                                    val cy = h / 2f
-                                    drawCircle(tint, radius = w * 0.20f, center = Offset(cx, cy), style = stroke)
-                                    drawCircle(tint, radius = w * 0.36f, center = Offset(cx, cy), style = stroke)
-                                    for (k in 0 until 6) {
-                                        val rad = Math.toRadians(k * 60.0)
-                                        val x1 = cx + (w * 0.36f * cos(rad)).toFloat()
-                                        val y1 = cy + (h * 0.36f * sin(rad)).toFloat()
-                                        val x2 = cx + (w * 0.48f * cos(rad)).toFloat()
-                                        val y2 = cy + (h * 0.48f * sin(rad)).toFloat()
-                                        drawLine(tint, Offset(x1, y1), Offset(x2, y2), 2.dp.toPx(), StrokeCap.Round)
-                                    }
+                                if (idx == 3 && hasUpdateAvailable) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(c.accent)
+                                    )
                                 }
                             }
-                        }
-                        if (idx == 1 && hasHardFault) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(c.error)
-                            )
-                        }
-                        if (idx == 3 && hasUpdateAvailable) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(c.accent)
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = tint,
+                                maxLines = 1
                             )
                         }
                     }
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = tint,
-                        maxLines = 1
-                    )
                 }
             }
         }

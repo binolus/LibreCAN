@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,18 +25,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -120,19 +127,31 @@ fun ScannerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(c.accentTint)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceSoft)
+                        .border(1.dp, c.ok.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Terhubung" else "Connected",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.accent,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(c.ok)
+                            )
+                            Text(
+                                text = if (isId) "Terhubung" else "Connected",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.ok,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         Text(
                             text = state.displayName,
                             style = MaterialTheme.typography.titleMedium,
@@ -144,12 +163,12 @@ fun ScannerScreen(
                     OutlinedButton(
                         onClick = onDisconnect,
                         shape = RoundedCornerShape(100.dp),
-                        border = BorderStroke(1.dp, c.accent),
+                        border = BorderStroke(1.dp, c.cardBorder),
                         modifier = Modifier.height(44.dp)
                     ) {
                         Text(
                             text = if (isId) "Putuskan" else "Disconnect",
-                            color = c.accent,
+                            color = c.ink,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -158,7 +177,7 @@ fun ScannerScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = onScanClick,
                     shape = RoundedCornerShape(100.dp),
@@ -168,7 +187,7 @@ fun ScannerScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(50.dp)
                 ) {
                     if (state.scanning) {
                         CircularProgressIndicator(
@@ -185,14 +204,15 @@ fun ScannerScreen(
                 OutlinedButton(
                     onClick = { showManualDialog = true },
                     shape = RoundedCornerShape(100.dp),
-                    border = BorderStroke(1.dp, c.divider),
+                    border = BorderStroke(1.dp, c.cardBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = c.surfaceSoft),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(46.dp)
                 ) {
                     Text(
                         text = if (isId) "Hubungkan via MAC / Teks QR" else "Connect via MAC / QR Text",
-                        color = c.inkSecondary,
+                        color = c.ink,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -205,9 +225,11 @@ fun ScannerScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(c.errorBg)
-                        .padding(14.dp)
+                        .border(1.dp, c.error.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = if (isId) "Koneksi bermasalah" else "Connection issue",
@@ -224,53 +246,56 @@ fun ScannerScreen(
             }
         }
 
-        item {
-            HorizontalDivider(color = c.divider, thickness = 1.dp, modifier = Modifier.padding(top = 4.dp))
-        }
-
         if (state.devices.isEmpty()) {
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (state.scanning) {
-                            if (isId) "Mencari sinyal BLE di sekitar..." else "Looking for BLE signals nearby..."
+                if (state.scanning) {
+                    BleRadarCard(
+                        title = if (isId) "Memindai modul BLE di sekitar..." else "Scanning nearby BLE modules...",
+                        subtitle = if (isId) {
+                            "Pastikan charger menyala dan berada dalam jangkauan Bluetooth."
                         } else {
-                            if (isId) "Belum ada perangkat ditemukan" else "No devices found yet"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink
+                            "Make sure the charger is powered on and within Bluetooth range."
+                        }
                     )
-                    Text(
-                        text = if (isId) {
-                            "Pastikan charger menyala lalu tekan Pindai Perangkat."
+                } else {
+                    CalmEmptyStateCard(
+                        title = if (isId) "Belum ada perangkat ditemukan" else "No devices found yet",
+                        subtitle = if (isId) {
+                            "Pastikan charger menyala lalu tekan Pindai Perangkat di atas."
                         } else {
-                            "Make sure the charger is powered on and tap Scan Devices."
+                            "Make sure the charger is powered on, then tap Scan Devices above."
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
+                        iconType = 0
                     )
                 }
             }
         } else {
+            item {
+                Text(
+                    text = if (isId) "PERANGKAT DITEMUKAN (${state.devices.size})" else "NEARBY DEVICES (${state.devices.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.inkTertiary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                )
+            }
             items(state.devices, key = { it.address }) { dev ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, if (dev.supported) c.cardBorder else c.divider, RoundedCornerShape(8.dp))
-                        .background(if (dev.supported) c.canvas else c.surfaceSoft)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceSoft)
+                        .border(
+                            width = 1.dp,
+                            color = if (dev.supported) c.cardBorder else c.divider,
+                            shape = RoundedCornerShape(16.dp)
+                        )
                         .clickable(enabled = dev.supported) { onDeviceClick(dev) }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val savedAlias = resolveAlias(dev.address)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -291,14 +316,14 @@ fun ScannerScreen(
                                     color = c.accent,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
+                                        .clip(RoundedCornerShape(100.dp))
                                         .background(c.accentTint)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
                         }
                         Text(
-                            text = "${dev.address}  |  ${dev.rssi} dBm",
+                            text = "${dev.address}  ·  ${dev.rssi} dBm",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.inkTertiary
                         )
@@ -306,9 +331,13 @@ fun ScannerScreen(
                     if (dev.supported) {
                         Text(
                             text = if (isId) "Hubungkan" else "Connect",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = c.accent,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(c.accentTint)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     } else {
                         Text(
@@ -322,11 +351,11 @@ fun ScannerScreen(
         }
 
         item {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(c.panel)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -453,38 +482,32 @@ fun MonitorScreen(
     var showPinDialog by remember { mutableStateOf(false) }
 
     if (!isConnected) {
-        Column(
+        Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(c.canvas)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = if (isId) "Belum terhubung ke charger" else "No charger connected",
-                style = MaterialTheme.typography.headlineSmall,
-                color = c.ink
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (isId) {
-                    "Pilih perangkat CAN_ atau HWCDQBLE_NIUB dari tab Perangkat untuk mulai memantau dan mengatur charger."
+            CalmEmptyStateCard(
+                title = if (isId) "Belum terhubung ke charger" else "No charger connected",
+                subtitle = if (isId) {
+                    "Pilih modul CAN_ atau HWCDQBLE_NIUB di tab Perangkat untuk memantau telemetri dan mengatur charger."
                 } else {
-                    "Pick a CAN_ or HWCDQBLE_NIUB device in the Devices tab to monitor and configure your charger."
+                    "Pick a CAN_ or HWCDQBLE_NIUB module in the Devices tab to monitor telemetry and configure your charger."
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.inkSecondary
+                iconType = 1,
+                actionContent = {
+                    Button(
+                        onClick = onGoScanner,
+                        shape = RoundedCornerShape(100.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text(if (isId) "Buka Daftar Perangkat" else "Open Device List")
+                    }
+                }
             )
-            Spacer(Modifier.height(20.dp))
-            Button(
-                onClick = onGoScanner,
-                shape = RoundedCornerShape(100.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text(if (isId) "Buka Daftar Perangkat" else "Open Device List")
-            }
         }
         return
     }
@@ -494,7 +517,7 @@ fun MonitorScreen(
             .fillMaxSize()
             .background(c.canvas),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header status block (2-row layout prevents alias clipping and limits wrapping)
         item {
@@ -509,7 +532,7 @@ fun MonitorScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .padding(end = 10.dp)
@@ -517,7 +540,7 @@ fun MonitorScreen(
                     ) {
                         Text(
                             text = state.displayName,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             color = c.ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -525,74 +548,44 @@ fun MonitorScreen(
                         )
                         Text(
                             text = if (isId) "Ubah" else "Edit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.accent
-                        )
-                    }
-                    val activeColor = if (t.outputOn) c.ok else c.inkTertiary
-                    val pillBg = if (t.outputOn) c.ok.copy(alpha = 0.14f) else c.panel
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(pillBg)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.accent,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(activeColor)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = if (t.outputOn) "ON" else "OFF",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (t.outputOn) c.ok else c.inkSecondary,
-                            fontWeight = FontWeight.SemiBold
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(c.accentTint)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        val familyText = if (isHwcdq) {
-                            val modPart = if (t.moduleCount > 1) " (${t.moduleCount}x)" else ""
-                            "${ChargerProtocolType.HWCDQ.displayLabel}$modPart"
-                        } else {
-                            state.deviceInfo.canFamily.label
-                        }
-                        Text(
-                            text = "$familyText · FW ${state.deviceInfo.displayFw}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${"%.0f".format(Locale.US, cfg.limits.minVoltage)}-${"%.0f".format(Locale.US, cfg.limits.maxVoltage)} V · ${"%.0f".format(Locale.US, cfg.limits.minCurrent)}-${"%.0f".format(Locale.US, cfg.limits.maxCurrent)} A · ${cfg.limits.maxPowerW.toInt()} W",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    TextButton(
+                    OutlinedButton(
                         onClick = onRefreshConfig,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.height(40.dp)
+                        shape = RoundedCornerShape(100.dp),
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = c.surfaceSoft),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(38.dp)
                     ) {
                         Text(
                             text = if (isId) "Segarkan" else "Sync",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = c.accent,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
+                val familyText = if (isHwcdq) {
+                    val modPart = if (t.moduleCount > 1) " (${t.moduleCount}x)" else ""
+                    "${ChargerProtocolType.HWCDQ.displayLabel}$modPart"
+                } else {
+                    state.deviceInfo.canFamily.label
+                }
+                Text(
+                    text = "$familyText · FW ${state.deviceInfo.displayFw} · ${"%.0f".format(Locale.US, cfg.limits.minVoltage)}-${"%.0f".format(Locale.US, cfg.limits.maxVoltage)}V · ${"%.0f".format(Locale.US, cfg.limits.minCurrent)}-${"%.0f".format(Locale.US, cfg.limits.maxCurrent)}A · ${cfg.limits.maxPowerW.toInt()}W",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -602,15 +595,15 @@ fun MonitorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(c.panel)
-                        .border(1.dp, c.warn, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.warnTint)
+                        .border(1.dp, c.warn.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         .clickable { showPinDialog = true }
                         .padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = if (isHwcdq) {
                                 if (isId) "Perangkat terkunci (Kata Sandi)" else "Device locked (Password needed)"
@@ -638,14 +631,19 @@ fun MonitorScreen(
                                 }
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
+                            color = c.ink
                         )
                     }
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = if (isId) "Buka" else "Unlock",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = c.accent,
-                        fontWeight = FontWeight.SemiBold
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.onAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(c.warn)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -658,8 +656,13 @@ fun MonitorScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (hasHardFault) c.errorBg else c.panel)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (hasHardFault) c.errorBg else c.warnTint)
+                        .border(
+                            1.dp,
+                            if (hasHardFault) c.error.copy(alpha = 0.45f) else c.warn.copy(alpha = 0.45f),
+                            RoundedCornerShape(16.dp)
+                        )
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -708,243 +711,290 @@ fun MonitorScreen(
             }
         }
 
-        // Focal telemetry readout
+        // Unified Precision EV Instrument Telemetry Card (Focal readout + 3 metric wells + AC/Energy/ETA)
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(c.surfaceSoft)
-                    .padding(horizontal = 20.dp, vertical = 20.dp)
+                    .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = if (isId) "Tegangan Output" else "Output Voltage",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.inkSecondary
-                )
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = "%.2f".format(Locale.US, t.outputVoltage),
-                        fontSize = 44.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-1.4).sp,
-                        color = c.ink
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "V",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = c.inkSecondary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = c.divider, thickness = 1.dp)
-                Spacer(Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    MetricItem(
-                        label = if (isId) "Arus" else "Current",
-                        value = "%.2f A".format(Locale.US, t.outputCurrent)
-                    )
-                    MetricItem(
-                        label = if (isId) "Daya" else "Power",
-                        value = "%.0f W".format(Locale.US, t.outputPower)
-                    )
-                    MetricItem(
-                        label = if (isId) "Efisiensi" else "Efficiency",
-                        value = if (t.efficiencyPercent > 0f) "%.1f%%".format(Locale.US, t.efficiencyPercent) else "--"
-                    )
-                }
-            }
-        }
-
-        // Secondary readings
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val acDetail = if (isHwcdq && t.inputFrequencyHz > 1f) {
-                    "%.1f V  /  %.2f A  |  %.0f Hz".format(Locale.US, t.inputVoltage, t.inputCurrent, t.inputFrequencyHz)
-                } else {
-                    "%.1f V  /  %.2f A".format(Locale.US, t.inputVoltage, t.inputCurrent)
-                }
-                InfoRow(
-                    leftLabel = if (isId) "Input AC" else "AC Input",
-                    leftValue = acDetail,
-                    rightLabel = if (isId) "Daya AC" else "AC Power",
-                    rightValue = "%.0f W".format(Locale.US, t.inputPower)
-                )
-                HorizontalDivider(color = c.divider)
-                InfoRow(
-                    leftLabel = if (isId) "Suhu Out / In" else "Temp Out / In",
-                    leftValue = "%.1f / %.1f °C".format(Locale.US, t.outputTemp, t.inputTemp),
-                    rightLabel = "Est. SOC",
-                    rightValue = "%.0f%%".format(Locale.US, t.socPercent)
-                )
-                HorizontalDivider(color = c.divider)
-                val dcSessionKwh = EnergyMath.dcKwh(t.sessionWh)
-                val acSessionWh = EnergyMath.estimateAcWh(t.sessionWh, t.efficiencyPercent)
-                val acSessionKwh = acSessionWh / 1000f
-                val dcTotalKwh = EnergyMath.dcKwh(t.totalWh)
-                val acTotalKwh = EnergyMath.acKwh(t.totalWh, t.efficiencyPercent)
-                InfoRow(
-                    leftLabel = if (isId) "Sesi Ini (DC / AC)" else "Session (DC / AC)",
-                    leftValue = "%.2f / %.2f kWh".format(Locale.US, dcSessionKwh, acSessionKwh),
-                    rightLabel = if (isId) "Muatan Sesi" else "Session Charge",
-                    rightValue = "%.2f Ah".format(Locale.US, t.sessionAh)
-                )
-                HorizontalDivider(color = c.divider)
-                val hasCost = tariffPerKwh > 0 && acSessionWh > 0f
-                InfoRow(
-                    leftLabel = if (isId) "Total (DC / AC)" else "Total (DC / AC)",
-                    leftValue = "%.2f / %.2f kWh".format(Locale.US, dcTotalKwh, acTotalKwh),
-                    rightLabel = if (hasCost) {
-                        if (isId) "Biaya Sesi (AC)" else "Session Cost (AC)"
-                    } else {
-                        if (isId) "Rugi Daya" else "Power Loss"
-                    },
-                    rightValue = if (hasCost) {
-                        ElectricityCost.formatIdr(ElectricityCost.estimateIdr(acSessionWh, tariffPerKwh))
-                    } else if (t.lossWatts > 0.5f) {
-                        "%.0f W".format(Locale.US, t.lossWatts)
-                    } else "--"
-                )
-                HorizontalDivider(color = c.divider)
-                val eta = ChargeEtaCalculator.estimate(
-                    capacityAh = batteryCapacityAh.toFloat(),
-                    currentA = t.outputCurrent,
-                    outputOn = t.outputOn,
-                    chargerEstSoc = t.socPercent,
-                    targetSoc = targetSocPercent,
-                    motorStartSoc = motorStartSoc,
-                    motorStartSessionAh = motorStartSessionAh,
-                    currentSessionAh = t.sessionAh
-                )
-                val etaTitle = when {
-                    batteryCapacityAh <= 0 -> if (isId) "Nonaktif" else "Off"
-                    eta == null -> if (isId) "Standby ($batteryCapacityAh Ah)" else "Standby ($batteryCapacityAh Ah)"
-                    else -> "${ChargeEtaCalculator.formatDuration(eta.minutesRemaining, isId)}  (${"%.1f".format(Locale.US, eta.remainingAh)} Ah)"
-                }
-                val etaSubtitle = when {
-                    batteryCapacityAh <= 0 -> if (isId) "Ketuk untuk atur kapasitas baterai (Ah)" else "Tap to set battery capacity (Ah)"
-                    motorStartSoc != null -> if (isId) {
-                        "Presisi: SOC motor $motorStartSoc% -> $targetSocPercent% ($batteryCapacityAh Ah)"
-                    } else {
-                        "Precision: Motor SOC $motorStartSoc% -> $targetSocPercent% ($batteryCapacityAh Ah)"
-                    }
-                    else -> if (isId) {
-                        "Otomatis: Est. SOC -> $targetSocPercent% ($batteryCapacityAh Ah)"
-                    } else {
-                        "Auto: Est. SOC -> $targetSocPercent% ($batteryCapacityAh Ah)"
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showEtaDialog = true }
-                        .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column {
                         Text(
-                            text = if (isId) "Est. Selesai" else "Est. Charge Time",
+                            text = if (isId) "Tegangan Output" else "Output Voltage",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.inkSecondary
                         )
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "%.2f".format(Locale.US, t.outputVoltage),
+                                fontSize = 44.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-1.4).sp,
+                                color = c.ink
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "V",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = c.inkSecondary,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val activeColor = if (t.outputOn) c.ok else c.inkTertiary
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(if (t.outputOn) c.okTint else c.panel)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(activeColor)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (t.outputOn) "ON" else "OFF",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (t.outputOn) c.ok else c.inkSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (t.efficiencyPercent > 0f) {
+                            Text(
+                                text = "${if (isId) "Efis." else "Eff."} ${"%.1f%%".format(Locale.US, t.efficiencyPercent)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                    }
+                }
+
+                // 3 Recessed Metric Wells
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricWell(
+                        label = if (isId) "Arus DC" else "DC Current",
+                        value = "%.2f A".format(Locale.US, t.outputCurrent),
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricWell(
+                        label = if (isId) "Daya DC" else "DC Power",
+                        value = "%.0f W".format(Locale.US, t.outputPower),
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricWell(
+                        label = if (isId) "Suhu Out/In" else "Temp Out/In",
+                        value = "%.0f / %.0f°C".format(Locale.US, t.outputTemp, t.inputTemp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                HorizontalDivider(color = c.divider, thickness = 1.dp)
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val acDetail = if (isHwcdq && t.inputFrequencyHz > 1f) {
+                        "%.1f V · %.2f A · %.0f Hz".format(Locale.US, t.inputVoltage, t.inputCurrent, t.inputFrequencyHz)
+                    } else {
+                        "%.1f V · %.2f A".format(Locale.US, t.inputVoltage, t.inputCurrent)
+                    }
+                    InfoRow(
+                        leftLabel = if (isId) "Input AC" else "AC Input",
+                        leftValue = acDetail,
+                        rightLabel = if (isId) "Daya AC" else "AC Power",
+                        rightValue = "%.0f W".format(Locale.US, t.inputPower)
+                    )
+                    HorizontalDivider(color = c.divider)
+                    val dcSessionKwh = EnergyMath.dcKwh(t.sessionWh)
+                    val acSessionWh = EnergyMath.estimateAcWh(t.sessionWh, t.efficiencyPercent)
+                    val acSessionKwh = acSessionWh / 1000f
+                    val dcTotalKwh = EnergyMath.dcKwh(t.totalWh)
+                    val acTotalKwh = EnergyMath.acKwh(t.totalWh, t.efficiencyPercent)
+                    InfoRow(
+                        leftLabel = if (isId) "Sesi Ini (DC / AC)" else "Session (DC / AC)",
+                        leftValue = "%.2f / %.2f kWh".format(Locale.US, dcSessionKwh, acSessionKwh),
+                        rightLabel = if (isId) "Muatan / SOC" else "Charge / SOC",
+                        rightValue = "%.2f Ah · %.0f%%".format(Locale.US, t.sessionAh, t.socPercent)
+                    )
+                    HorizontalDivider(color = c.divider)
+                    val hasCost = tariffPerKwh > 0 && acSessionWh > 0f
+                    InfoRow(
+                        leftLabel = if (isId) "Total (DC / AC)" else "Total (DC / AC)",
+                        leftValue = "%.2f / %.2f kWh".format(Locale.US, dcTotalKwh, acTotalKwh),
+                        rightLabel = if (hasCost) {
+                            if (isId) "Biaya Sesi (AC)" else "Session Cost (AC)"
+                        } else {
+                            if (isId) "Rugi Daya" else "Power Loss"
+                        },
+                        rightValue = if (hasCost) {
+                            ElectricityCost.formatIdr(ElectricityCost.estimateIdr(acSessionWh, tariffPerKwh))
+                        } else if (t.lossWatts > 0.5f) {
+                            "%.0f W".format(Locale.US, t.lossWatts)
+                        } else "--"
+                    )
+                    HorizontalDivider(color = c.divider)
+                    val eta = ChargeEtaCalculator.estimate(
+                        capacityAh = batteryCapacityAh.toFloat(),
+                        currentA = t.outputCurrent,
+                        outputOn = t.outputOn,
+                        chargerEstSoc = t.socPercent,
+                        targetSoc = targetSocPercent,
+                        motorStartSoc = motorStartSoc,
+                        motorStartSessionAh = motorStartSessionAh,
+                        currentSessionAh = t.sessionAh
+                    )
+                    val etaTitle = when {
+                        batteryCapacityAh <= 0 -> if (isId) "Nonaktif" else "Off"
+                        eta == null -> if (isId) "Siaga ($batteryCapacityAh Ah)" else "Standby ($batteryCapacityAh Ah)"
+                        else -> "${ChargeEtaCalculator.formatDuration(eta.minutesRemaining, isId)} (${"%.1f".format(Locale.US, eta.remainingAh)} Ah)"
+                    }
+                    val etaSubtitle = when {
+                        batteryCapacityAh <= 0 -> if (isId) "Ketuk untuk atur kapasitas baterai (Ah)" else "Tap to set battery capacity (Ah)"
+                        motorStartSoc != null -> if (isId) {
+                            "Presisi: SOC motor $motorStartSoc% -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                        } else {
+                            "Precision: Motor SOC $motorStartSoc% -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                        }
+                        else -> if (isId) {
+                            "Otomatis: Est. SOC -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                        } else {
+                            "Auto: Est. SOC -> $targetSocPercent% ($batteryCapacityAh Ah)"
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showEtaDialog = true }
+                            .padding(top = 12.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Est. Selesai" else "Est. Charge Time",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                            Text(
+                                text = etaTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.ink
+                            )
+                            Text(
+                                text = etaSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkTertiary
+                            )
+                        }
                         Text(
-                            text = etaTitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
+                            text = if (isId) "Atur" else "Tune",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.accent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(c.accentTint)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Grouped Safety Lock + Output ON/OFF Card
+        item {
+            val targetOn = !t.outputOn
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(c.surfaceSoft)
+                    .border(
+                        width = 1.dp,
+                        color = if (state.readOnlyLock) c.divider else c.warn,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isId) "Kunci Baca-Saja" else "Read-Only Safety Lock",
+                            style = MaterialTheme.typography.titleMedium,
                             color = c.ink
                         )
                         Text(
-                            text = etaSubtitle,
+                            text = if (state.readOnlyLock) {
+                                if (isId) "Kontrol dikunci agar tidak salah pencet" else "Writes blocked to prevent accidental edits"
+                            } else {
+                                if (isId) "Mode kontrol aktif" else "Write commands enabled"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = c.inkTertiary
+                            color = if (state.readOnlyLock) c.inkSecondary else c.warn
                         )
                     }
-                    Text(
-                        text = if (isId) "Atur" else "Tune",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = c.accent,
-                        fontWeight = FontWeight.SemiBold
+                    Switch(
+                        checked = state.readOnlyLock,
+                        onCheckedChange = onSetReadOnly,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent
+                        )
                     )
                 }
-            }
-        }
-
-        // Read-Only Safety Lock
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, if (state.readOnlyLock) c.cardBorder else c.warn, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Button(
+                    onClick = { confirmOutputTarget = targetOn },
+                    enabled = !state.readOnlyLock,
+                    shape = RoundedCornerShape(100.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (targetOn) c.accent else c.error,
+                        contentColor = c.onAccent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
                     Text(
-                        text = if (isId) "Kunci Baca-Saja" else "Read-Only Safety Lock",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink
-                    )
-                    Text(
-                        text = if (state.readOnlyLock) {
-                            if (isId) "Kontrol dikunci agar tidak salah pencet" else "Writes blocked to prevent accidental edits"
+                        text = if (targetOn) {
+                            if (isId) "Nyalakan Output" else "Turn Output ON"
                         } else {
-                            if (isId) "Mode kontrol aktif" else "Write commands enabled"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.readOnlyLock) c.inkSecondary else c.warn
+                            if (isId) "Matikan Output" else "Turn Output OFF"
+                        }
                     )
                 }
-                Switch(
-                    checked = state.readOnlyLock,
-                    onCheckedChange = onSetReadOnly,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = c.onAccent,
-                        checkedTrackColor = c.accent
-                    )
-                )
             }
         }
 
-        // Output ON/OFF
-        item {
-            val targetOn = !t.outputOn
-            Button(
-                onClick = { confirmOutputTarget = targetOn },
-                enabled = !state.readOnlyLock,
-                shape = RoundedCornerShape(100.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (targetOn) c.accent else c.error,
-                    contentColor = c.onAccent
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                Text(
-                    text = if (targetOn) {
-                        if (isId) "Nyalakan Output" else "Turn Output ON"
-                    } else {
-                        if (isId) "Matikan Output" else "Turn Output OFF"
-                    }
-                )
-            }
-        }
-
-        // 4 preset slots (tap opens Slider dialog, apply on OK)
+        // 4 preset slots (tap opens tactile Bottom Sheet, apply on OK)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (isId) "Preset Tegangan & Arus" else "Voltage & Current Presets",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.ink
+                    text = if (isId) "PRESET TEGANGAN & ARUS" else "VOLTAGE & CURRENT PRESETS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.inkTertiary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp)
                 )
                 cfg.presets.chunked(2).forEach { pair ->
                     Row(
@@ -953,34 +1003,51 @@ fun MonitorScreen(
                     ) {
                         pair.forEach { slot ->
                             val selected = slot.index == cfg.activeSlot
+                            val watts = (slot.voltage * slot.current).roundToInt()
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(if (selected) c.accentTint else c.surfaceSoft)
                                     .border(
-                                        width = 1.dp,
+                                        width = if (selected) 1.5.dp else 1.dp,
                                         color = if (selected) c.accent else c.divider,
-                                        shape = RoundedCornerShape(8.dp)
+                                        shape = RoundedCornerShape(16.dp)
                                     )
                                     .clickable(enabled = !state.readOnlyLock) { editSlot = slot.index }
-                                    .padding(14.dp)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 val customLabel = state.presetLabels[slot.index].orEmpty()
-                                Text(
-                                    text = if (customLabel.isNotBlank()) customLabel else "Preset ${slot.index}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (selected) c.accent else c.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (customLabel.isNotBlank()) customLabel else "Preset ${slot.index}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) c.accent else c.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(c.accent)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "%.1f V".format(Locale.US, slot.voltage),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleLarge,
                                     color = c.ink
                                 )
                                 Text(
-                                    text = "%.1f A".format(Locale.US, slot.current),
+                                    text = "%.1f A · %d W".format(Locale.US, slot.current, watts),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.inkSecondary
                                 )
@@ -991,162 +1058,175 @@ fun MonitorScreen(
             }
         }
 
-        // Charging modes
+        // Grouped Charging Modes Card
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (isId) "Mode Pengisian" else "Charging Modes",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.ink,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    text = if (isId) "MODE PENGISIAN" else "CHARGING MODES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.inkTertiary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp)
                 )
-                ActionRow(
-                    title = if (isId) "Batas Daya" else "Power Limit",
-                    value = "${state.powerLimitW.toInt()} W",
-                    enabled = !state.readOnlyLock,
-                    onClick = { showPowerDialog = true }
-                )
-                HorizontalDivider(color = c.divider)
-                val twoStageOn = cfg.twoStageEnabled || (!isHwcdq && (cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f))
-                ActionRow(
-                    title = if (isId) "Two-Stage (2 Tahap)" else "Two-Stage Charge",
-                    value = if (twoStageOn) {
-                        "%.1f V / %.1f A".format(Locale.US, cfg.twoStageVoltage, cfg.twoStageCurrent)
-                    } else (if (isId) "Mati" else "Off"),
-                    enabled = !state.readOnlyLock,
-                    onClick = { showTwoStageDialog = true }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = "Soft Start",
-                    value = if (cfg.softStartSec > 0) "${cfg.softStartSec} s" else (if (isId) "Mati" else "Off"),
-                    enabled = !state.readOnlyLock,
-                    onClick = { showSoftStartDialog = true }
-                )
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isId) "Mati Otomatis Saat Cutoff" else "Auto-Shutdown on Cutoff",
-                    value = if (isHwcdq) {
-                        if (cfg.autoStopEnabled) {
-                            "< %.1f A".format(Locale.US, cfg.shutdownCurrentA)
-                        } else (if (isId) "Nonaktif" else "Off")
-                    } else if (cfg.delayShutdownMin > 0) {
-                        val unit = if (isId) "mnt" else "min"
-                        "< %.1f A · %d %s".format(Locale.US, cfg.shutdownCurrentA, cfg.delayShutdownMin, unit)
-                    } else (if (isId) "Nonaktif" else "Off"),
-                    enabled = !state.readOnlyLock,
-                    onClick = { showDelayDialog = true }
-                )
-                if (isHwcdq) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceSoft)
+                        .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    ActionRow(
+                        title = if (isId) "Batas Daya" else "Power Limit",
+                        value = "${state.powerLimitW.toInt()} W",
+                        enabled = !state.readOnlyLock,
+                        onClick = { showPowerDialog = true }
+                    )
+                    HorizontalDivider(color = c.divider)
+                    val twoStageOn = cfg.twoStageEnabled || (!isHwcdq && (cfg.twoStageCurrent > 0f || cfg.twoStageVoltage > 0f))
+                    ActionRow(
+                        title = if (isId) "Two-Stage (2 Tahap)" else "Two-Stage Charge",
+                        value = if (twoStageOn) {
+                            "%.1f V / %.1f A".format(Locale.US, cfg.twoStageVoltage, cfg.twoStageCurrent)
+                        } else (if (isId) "Mati" else "Off"),
+                        enabled = !state.readOnlyLock,
+                        onClick = { showTwoStageDialog = true }
+                    )
                     HorizontalDivider(color = c.divider)
                     ActionRow(
-                        title = if (isId) "Reset Statistik Sesi (Ah/Wh)" else "Reset Session Stats (Ah/Wh)",
-                        value = if (isId) "Reset" else "Clear",
+                        title = "Soft Start",
+                        value = if (cfg.softStartSec > 0) "${cfg.softStartSec} s" else (if (isId) "Mati" else "Off"),
                         enabled = !state.readOnlyLock,
-                        onClick = { onResetSessionStats() }
+                        onClick = { showSoftStartDialog = true }
+                    )
+                    HorizontalDivider(color = c.divider)
+                    ActionRow(
+                        title = if (isId) "Mati Otomatis Saat Cutoff" else "Auto-Shutdown on Cutoff",
+                        value = if (isHwcdq) {
+                            if (cfg.autoStopEnabled) {
+                                "< %.1f A".format(Locale.US, cfg.shutdownCurrentA)
+                            } else (if (isId) "Nonaktif" else "Off")
+                        } else if (cfg.delayShutdownMin > 0) {
+                            val unit = if (isId) "mnt" else "min"
+                            "< %.1f A · %d %s".format(Locale.US, cfg.shutdownCurrentA, cfg.delayShutdownMin, unit)
+                        } else (if (isId) "Nonaktif" else "Off"),
+                        enabled = !state.readOnlyLock,
+                        onClick = { showDelayDialog = true }
+                    )
+                    if (isHwcdq) {
+                        HorizontalDivider(color = c.divider)
+                        ActionRow(
+                            title = if (isId) "Reset Statistik Sesi (Ah/Wh)" else "Reset Session Stats (Ah/Wh)",
+                            value = if (isId) "Reset" else "Clear",
+                            enabled = !state.readOnlyLock,
+                            onClick = { onResetSessionStats() }
+                        )
+                    }
+                    HorizontalDivider(color = c.divider)
+                    ActionRow(
+                        title = if (isHwcdq) {
+                            if (isId) "Kata Sandi Perangkat" else "Device Password"
+                        } else {
+                            if (isId) "PIN Perangkat" else "Device PIN"
+                        },
+                        value = if (cfg.loggedIn) (if (isId) "Terbuka" else "Unlocked") else (if (isId) "Masukkan" else "Enter"),
+                        enabled = true,
+                        onClick = { showPinDialog = true }
                     )
                 }
-                HorizontalDivider(color = c.divider)
-                ActionRow(
-                    title = if (isHwcdq) {
-                        if (isId) "Kata Sandi Perangkat" else "Device Password"
-                    } else {
-                        if (isId) "PIN Perangkat" else "Device PIN"
-                    },
-                    value = if (cfg.loggedIn) (if (isId) "Terbuka" else "Unlocked") else (if (isId) "Masukkan" else "Enter"),
-                    enabled = true,
-                    onClick = { showPinDialog = true }
-                )
             }
         }
 
         // Interactive Fan Curve card (CAN-Control only, hidden by default; optional for modded PWM fan boards)
         if (showFanControl && !isHwcdq) {
             item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(c.surfaceSoft)
-                    .border(1.dp, c.divider, RoundedCornerShape(8.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Kurva Kipas & Mode Hening" else "Fan Curve & Silent Mode",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = "LFS ${cfg.fanInitialSpeed}  |  MFS ${cfg.fanMaxSpeed}  |  UFS ${cfg.fanTempAccel}  |  AFS ${"%.1f".format(Locale.US, cfg.fanCurrentAccel)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                        if (cfg.silentEnabled) {
-                            Text(
-                                text = if (isId) {
-                                    "Mode Hening aktif (MUF ${cfg.silentMaxFan}, MUA ${cfg.silentMaxCurrent} A)"
-                                } else {
-                                    "Silent Mode active (MUF ${cfg.silentMaxFan}, MUA ${cfg.silentMaxCurrent} A)"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.accent
-                            )
-                        }
-                    }
-                }
-                OutlinedButton(
-                    onClick = { showFanCurveDialog = true },
-                    enabled = !state.readOnlyLock,
-                    shape = RoundedCornerShape(100.dp),
-                    border = BorderStroke(1.dp, if (!state.readOnlyLock) c.accent else c.divider),
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceSoft)
+                        .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = if (isId) "Atur Kurva Kipas" else "Edit Fan Curve",
-                        color = if (!state.readOnlyLock) c.accent else c.inkTertiary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Kurva Kipas & Mode Hening" else "Fan Curve & Silent Mode",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = "LFS ${cfg.fanInitialSpeed} · MFS ${cfg.fanMaxSpeed} · UFS ${cfg.fanTempAccel} · AFS ${"%.1f".format(Locale.US, cfg.fanCurrentAccel)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                            if (cfg.silentEnabled) {
+                                Text(
+                                    text = if (isId) {
+                                        "Mode Hening aktif (MUF ${cfg.silentMaxFan}, MUA ${cfg.silentMaxCurrent} A)"
+                                    } else {
+                                        "Silent Mode active (MUF ${cfg.silentMaxFan}, MUA ${cfg.silentMaxCurrent} A)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.accent
+                                )
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showFanCurveDialog = true },
+                        enabled = !state.readOnlyLock,
+                        shape = RoundedCornerShape(100.dp),
+                        border = BorderStroke(1.dp, if (!state.readOnlyLock) c.accent else c.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Text(
+                            text = if (isId) "Atur Kurva Kipas" else "Edit Fan Curve",
+                            color = if (!state.readOnlyLock) c.accent else c.inkTertiary
+                        )
+                    }
                 }
             }
-        }
         }
     }
 
-    // --- Dialogs (all sliders apply strictly on OK / Terapkan, all ranges use '-') ---
+    // --- Tactile Bottom Sheets (Open UI 1902100962; apply strictly on confirm, all ranges use '-') ---
 
     confirmOutputTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { confirmOutputTarget = null },
-            title = {
-                Text(
-                    if (target) (if (isId) "Nyalakan output?" else "Turn output ON?")
-                    else (if (isId) "Matikan output?" else "Turn output OFF?")
-                )
+        ParameterSheet(
+            title = if (target) {
+                if (isId) "Nyalakan output?" else "Turn output ON?"
+            } else {
+                if (isId) "Matikan output?" else "Turn output OFF?"
             },
-            text = {
-                Text(
-                    if (isId) "Pastikan kabel dan beban baterai sudah terpasang aman."
-                    else "Make sure battery leads and load connections are secure."
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSetOutput(target)
-                    confirmOutputTarget = null
-                }) { Text(if (isId) "Konfirmasi" else "Confirm") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmOutputTarget = null }) { Text(if (isId) "Batal" else "Cancel") }
+            badgeText = if (target) "ON" else "OFF",
+            badgeIsDestructive = !target,
+            confirmText = if (isId) "Konfirmasi" else "Confirm",
+            cancelText = if (isId) "Batal" else "Cancel",
+            confirmIsDestructive = !target,
+            onDismiss = { confirmOutputTarget = null },
+            onConfirm = {
+                onSetOutput(target)
+                confirmOutputTarget = null
             }
-        )
+        ) {
+            Text(
+                text = if (isId) {
+                    "Pastikan kabel dan beban baterai sudah terpasang aman sebelum mengubah status output."
+                } else {
+                    "Make sure battery leads and load connections are secure before changing output state."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.inkSecondary
+            )
+        }
     }
 
     editSlot?.let { slotIdx ->
@@ -1164,76 +1244,64 @@ fun MonitorScreen(
         val estWatts = vVal * aVal
         val overLimit = estWatts > state.powerLimitW
 
-        AlertDialog(
-            onDismissRequest = { editSlot = null },
-            title = { Text("Preset $slotIdx") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OutlinedTextField(
-                        value = labelText,
-                        onValueChange = { labelText = it.take(24) },
-                        label = { Text(if (isId) "Label preset (opsional)" else "Preset label (optional)") },
-                        placeholder = { Text(if (isId) "cth: Santai 10A" else "e.g. Daily 20A") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    StepSlider(
-                        label = if (isId) "Tegangan" else "Voltage",
-                        valueText = "%.1f V".format(Locale.US, vVal),
-                        rangeText = "${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)} V",
-                        value = vVal,
-                        min = limits.minVoltage,
-                        max = limits.maxVoltage,
-                        step = 0.1f,
-                        onValueChange = { vVal = (it * 10f).roundToInt() / 10f }
-                    )
-                    StepSlider(
-                        label = if (isId) "Arus" else "Current",
-                        valueText = "%.1f A".format(Locale.US, aVal),
-                        rangeText = "${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)} A",
-                        value = aVal,
-                        min = limits.minCurrent,
-                        max = limits.maxCurrent,
-                        step = 0.5f,
-                        onValueChange = { aVal = (it * 10f).roundToInt() / 10f }
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (overLimit) c.errorBg else c.panel)
-                            .padding(12.dp)
-                    ) {
-                        Text(
-                            text = "${if (isId) "Estimasi daya" else "Estimated power"}: ${estWatts.roundToInt()} W",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (overLimit) c.error else c.ink
-                        )
-                        if (overLimit) {
-                            Text(
-                                text = if (isId) {
-                                    "Melebihi batas daya aktif (${state.powerLimitW.toInt()} W)."
-                                } else {
-                                    "Exceeds active power limit (${state.powerLimitW.toInt()} W)."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.error
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSetPreset(slotIdx, vVal, aVal, labelText)
-                    editSlot = null
-                }) { Text(if (isId) "OK / Terapkan" else "Apply") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editSlot = null }) { Text(if (isId) "Batal" else "Cancel") }
+        ParameterSheet(
+            title = "Preset $slotIdx",
+            badgeText = "%.1f V · %.1f A · %d W".format(Locale.US, vVal, aVal, estWatts.roundToInt()),
+            badgeIsDestructive = overLimit,
+            confirmText = if (isId) "OK / Terapkan" else "Apply",
+            cancelText = if (isId) "Batal" else "Cancel",
+            onDismiss = { editSlot = null },
+            onConfirm = {
+                onSetPreset(slotIdx, vVal, aVal, labelText)
+                editSlot = null
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = labelText,
+                onValueChange = { labelText = it.take(24) },
+                label = { Text(if (isId) "Label preset (opsional)" else "Preset label (optional)") },
+                placeholder = { Text(if (isId) "cth: Santai 10A" else "e.g. Daily 20A") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            StepSlider(
+                label = if (isId) "Tegangan" else "Voltage",
+                valueText = "%.1f V".format(Locale.US, vVal),
+                rangeText = "${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)} V",
+                value = vVal,
+                min = limits.minVoltage,
+                max = limits.maxVoltage,
+                step = 0.1f,
+                onValueChange = { vVal = (it * 10f).roundToInt() / 10f }
+            )
+            StepSlider(
+                label = if (isId) "Arus" else "Current",
+                valueText = "%.1f A".format(Locale.US, aVal),
+                rangeText = "${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)} A",
+                value = aVal,
+                min = limits.minCurrent,
+                max = limits.maxCurrent,
+                step = 0.5f,
+                onValueChange = { aVal = (it * 10f).roundToInt() / 10f }
+            )
+            if (overLimit) {
+                Text(
+                    text = if (isId) {
+                        "Estimasi daya (${estWatts.roundToInt()} W) melebihi batas aktif (${state.powerLimitW.toInt()} W)."
+                    } else {
+                        "Estimated power (${estWatts.roundToInt()} W) exceeds active limit (${state.powerLimitW.toInt()} W)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = c.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.errorBg)
+                        .padding(12.dp)
+                )
+            }
+        }
     }
 
     if (showRenameDialog) {
@@ -1277,31 +1345,28 @@ fun MonitorScreen(
     if (showPowerDialog) {
         val maxW = cfg.limits.maxPowerW.coerceAtLeast(300f)
         var watts by remember { mutableFloatStateOf(state.powerLimitW.coerceIn(300f, maxW)) }
-        AlertDialog(
-            onDismissRequest = { showPowerDialog = false },
-            title = { Text(if (isId) "Batas Daya" else "Power Limit") },
-            text = {
-                StepSlider(
-                    label = if (isId) "Maksimum Daya" else "Max Power",
-                    valueText = "${watts.roundToInt()} W",
-                    rangeText = "300-${maxW.roundToInt()} W",
-                    value = watts,
-                    min = 300f,
-                    max = maxW,
-                    step = 50f,
-                    onValueChange = { watts = it }
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSetPowerLimit(watts)
-                    showPowerDialog = false
-                }) { Text(if (isId) "Simpan" else "Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPowerDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+        ParameterSheet(
+            title = if (isId) "Batas Daya" else "Power Limit",
+            badgeText = "${watts.roundToInt()} W",
+            confirmText = if (isId) "Simpan" else "Save",
+            cancelText = if (isId) "Batal" else "Cancel",
+            onDismiss = { showPowerDialog = false },
+            onConfirm = {
+                onSetPowerLimit(watts)
+                showPowerDialog = false
             }
-        )
+        ) {
+            StepSlider(
+                label = if (isId) "Maksimum Daya" else "Max Power",
+                valueText = "${watts.roundToInt()} W",
+                rangeText = "300-${maxW.roundToInt()} W",
+                value = watts,
+                min = 300f,
+                max = maxW,
+                step = 50f,
+                onValueChange = { watts = it }
+            )
+        }
     }
 
     if (showTwoStageDialog) {
@@ -1320,62 +1385,57 @@ fun MonitorScreen(
                     .coerceIn(limits.minCurrent, limits.maxCurrent)
             )
         }
-        AlertDialog(
-            onDismissRequest = { showTwoStageDialog = false },
-            title = { Text("Two-Stage Charging") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isId) {
-                            "Tahap 1 memakai preset aktif. Setelah selesai, charger turun otomatis ke tegangan & arus tahap 2."
-                        } else {
-                            "Stage 1 uses the active preset. Once finished, the charger switches to stage 2 voltage and current."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(if (isId) "Aktifkan Two-Stage" else "Enable Two-Stage", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = enabled, onCheckedChange = { enabled = it })
-                    }
-                    StepSlider(
-                        label = if (isId) "Tegangan Tahap 2" else "Stage 2 Voltage",
-                        valueText = "%.1f V".format(Locale.US, vVal),
-                        rangeText = "${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)} V",
-                        value = vVal,
-                        min = limits.minVoltage,
-                        max = limits.maxVoltage,
-                        step = 0.1f,
-                        enabled = enabled,
-                        onValueChange = { vVal = (it * 10f).roundToInt() / 10f }
-                    )
-                    StepSlider(
-                        label = if (isId) "Arus Tahap 2" else "Stage 2 Current",
-                        valueText = "%.1f A".format(Locale.US, aVal),
-                        rangeText = "${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)} A",
-                        value = aVal,
-                        min = limits.minCurrent,
-                        max = limits.maxCurrent,
-                        step = 0.5f,
-                        enabled = enabled,
-                        onValueChange = { aVal = (it * 10f).roundToInt() / 10f }
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSetTwoStage(enabled, vVal, aVal)
-                    showTwoStageDialog = false
-                }) { Text(if (isId) "Simpan" else "Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTwoStageDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+        ParameterSheet(
+            title = "Two-Stage Charging",
+            badgeText = if (enabled) "%.1f V / %.1f A".format(Locale.US, vVal, aVal) else (if (isId) "Mati" else "Off"),
+            confirmText = if (isId) "Simpan" else "Save",
+            cancelText = if (isId) "Batal" else "Cancel",
+            onDismiss = { showTwoStageDialog = false },
+            onConfirm = {
+                onSetTwoStage(enabled, vVal, aVal)
+                showTwoStageDialog = false
             }
-        )
+        ) {
+            Text(
+                text = if (isId) {
+                    "Tahap 1 memakai preset aktif. Setelah selesai, charger turun otomatis ke tegangan & arus tahap 2."
+                } else {
+                    "Stage 1 uses the active preset. Once finished, the charger switches to stage 2 voltage and current."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = c.inkSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (isId) "Aktifkan Two-Stage" else "Enable Two-Stage", style = MaterialTheme.typography.bodyMedium, color = c.ink)
+                Switch(checked = enabled, onCheckedChange = { enabled = it })
+            }
+            StepSlider(
+                label = if (isId) "Tegangan Tahap 2" else "Stage 2 Voltage",
+                valueText = "%.1f V".format(Locale.US, vVal),
+                rangeText = "${"%.1f".format(Locale.US, limits.minVoltage)}-${"%.1f".format(Locale.US, limits.maxVoltage)} V",
+                value = vVal,
+                min = limits.minVoltage,
+                max = limits.maxVoltage,
+                step = 0.1f,
+                enabled = enabled,
+                onValueChange = { vVal = (it * 10f).roundToInt() / 10f }
+            )
+            StepSlider(
+                label = if (isId) "Arus Tahap 2" else "Stage 2 Current",
+                valueText = "%.1f A".format(Locale.US, aVal),
+                rangeText = "${"%.1f".format(Locale.US, limits.minCurrent)}-${"%.1f".format(Locale.US, limits.maxCurrent)} A",
+                value = aVal,
+                min = limits.minCurrent,
+                max = limits.maxCurrent,
+                step = 0.5f,
+                enabled = enabled,
+                onValueChange = { aVal = (it * 10f).roundToInt() / 10f }
+            )
+        }
     }
 
     if (showSoftStartDialog) {
@@ -1383,51 +1443,46 @@ fun MonitorScreen(
         val maxSec = if (isHwcdq) 60f else 20f
         var enabled by remember { mutableStateOf(cfg.softStartSec > 0) }
         var secVal by remember { mutableFloatStateOf((if (cfg.softStartSec > 0) cfg.softStartSec else 5).toFloat().coerceIn(minSec, maxSec)) }
-        AlertDialog(
-            onDismissRequest = { showSoftStartDialog = false },
-            title = { Text("Soft Start") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isId) {
-                            "Menaikkan output secara bertahap saat menyala untuk mengurangi lonjakan inrush."
-                        } else {
-                            "Ramps output gradually at turn-on to reduce inrush stress."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(if (isId) "Aktifkan Soft Start" else "Enable Soft Start", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = enabled, onCheckedChange = { enabled = it })
-                    }
-                    StepSlider(
-                        label = if (isId) "Durasi" else "Duration",
-                        valueText = "${secVal.roundToInt()} s",
-                        rangeText = if (isId) "${minSec.roundToInt()}-${maxSec.roundToInt()} detik" else "${minSec.roundToInt()}-${maxSec.roundToInt()} sec",
-                        value = secVal,
-                        min = minSec,
-                        max = maxSec,
-                        step = 1f,
-                        enabled = enabled,
-                        onValueChange = { secVal = it }
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSetSoftStart(if (enabled) secVal.roundToInt() else 0)
-                    showSoftStartDialog = false
-                }) { Text(if (isId) "Simpan" else "Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSoftStartDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+        ParameterSheet(
+            title = "Soft Start",
+            badgeText = if (enabled) "${secVal.roundToInt()} s" else (if (isId) "Mati" else "Off"),
+            confirmText = if (isId) "Simpan" else "Save",
+            cancelText = if (isId) "Batal" else "Cancel",
+            onDismiss = { showSoftStartDialog = false },
+            onConfirm = {
+                onSetSoftStart(if (enabled) secVal.roundToInt() else 0)
+                showSoftStartDialog = false
             }
-        )
+        ) {
+            Text(
+                text = if (isId) {
+                    "Menaikkan output secara bertahap saat menyala untuk mengurangi lonjakan inrush."
+                } else {
+                    "Ramps output gradually at turn-on to reduce inrush stress."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = c.inkSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (isId) "Aktifkan Soft Start" else "Enable Soft Start", style = MaterialTheme.typography.bodyMedium, color = c.ink)
+                Switch(checked = enabled, onCheckedChange = { enabled = it })
+            }
+            StepSlider(
+                label = if (isId) "Durasi" else "Duration",
+                valueText = "${secVal.roundToInt()} s",
+                rangeText = if (isId) "${minSec.roundToInt()}-${maxSec.roundToInt()} detik" else "${minSec.roundToInt()}-${maxSec.roundToInt()} sec",
+                value = secVal,
+                min = minSec,
+                max = maxSec,
+                step = 1f,
+                enabled = enabled,
+                onValueChange = { secVal = it }
+            )
+        }
     }
 
     if (showDelayDialog) {
@@ -1438,76 +1493,71 @@ fun MonitorScreen(
         var cutoffA by remember {
             mutableFloatStateOf((if (cfg.shutdownCurrentA > 0f) cfg.shutdownCurrentA else 1.0f).coerceIn(0f, 10f))
         }
-        AlertDialog(
-            onDismissRequest = { showDelayDialog = false },
-            title = { Text(if (isId) "Mati Otomatis Saat Cutoff" else "Auto-Shutdown on Cutoff") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isHwcdq) {
-                            if (isId) {
-                                "Jalan mandiri di modul HW Smart Charger (tanpa Bluetooth HP). Output otomatis mati saat arus turun di bawah Arus Cutoff."
-                            } else {
-                                "Runs natively on the HW Smart Charger module (no phone BLE needed). Output turns off when current drops below Cutoff Current."
-                            }
-                        } else {
-                            if (isId) {
-                                "Jalan mandiri di modul charger (tidak butuh Bluetooth HP). Output otomatis mati jika arus turun di bawah Arus Cutoff selama Waktu Tunda."
-                            } else {
-                                "Runs natively on the charger module (no phone BLE needed). Output shuts down when current stays below Cutoff Current for the Delay Time."
-                            }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isId) "Aktifkan Mati Otomatis" else "Enable Auto-Shutdown",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Switch(checked = enabled, onCheckedChange = { enabled = it })
-                    }
-                    StepSlider(
-                        label = if (isId) "Arus Cutoff" else "Cutoff Current",
-                        valueText = "%.1f A".format(Locale.US, cutoffA),
-                        rangeText = "0.0-10.0 A",
-                        value = cutoffA,
-                        min = 0f,
-                        max = 10f,
-                        step = 0.1f,
-                        enabled = enabled,
-                        onValueChange = { cutoffA = it }
-                    )
-                    if (!isHwcdq) {
-                        StepSlider(
-                            label = if (isId) "Waktu Tunda" else "Delay Time",
-                            valueText = if (isId) "${minVal.roundToInt()} mnt" else "${minVal.roundToInt()} min",
-                            rangeText = if (isId) "1-600 mnt" else "1-600 min",
-                            value = minVal,
-                            min = 1f,
-                            max = 600f,
-                            step = 1f,
-                            enabled = enabled,
-                            onValueChange = { minVal = it }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSetAutoShutdown(enabled, minVal.roundToInt(), cutoffA)
-                    showDelayDialog = false
-                }) { Text(if (isId) "Simpan" else "Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDelayDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
+        ParameterSheet(
+            title = if (isId) "Mati Otomatis Saat Cutoff" else "Auto-Shutdown on Cutoff",
+            badgeText = if (enabled) "< %.1f A".format(Locale.US, cutoffA) else (if (isId) "Nonaktif" else "Off"),
+            confirmText = if (isId) "Simpan" else "Save",
+            cancelText = if (isId) "Batal" else "Cancel",
+            onDismiss = { showDelayDialog = false },
+            onConfirm = {
+                onSetAutoShutdown(enabled, minVal.roundToInt(), cutoffA)
+                showDelayDialog = false
             }
-        )
+        ) {
+            Text(
+                text = if (isHwcdq) {
+                    if (isId) {
+                        "Jalan mandiri di modul HW Smart Charger (tanpa Bluetooth HP). Output otomatis mati saat arus turun di bawah Arus Cutoff."
+                    } else {
+                        "Runs natively on the HW Smart Charger module (no phone BLE needed). Output turns off when current drops below Cutoff Current."
+                    }
+                } else {
+                    if (isId) {
+                        "Jalan mandiri di modul charger (tidak butuh Bluetooth HP). Output otomatis mati jika arus turun di bawah Arus Cutoff selama Waktu Tunda."
+                    } else {
+                        "Runs natively on the charger module (no phone BLE needed). Output shuts down when current stays below Cutoff Current for the Delay Time."
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = c.inkSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isId) "Aktifkan Mati Otomatis" else "Enable Auto-Shutdown",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.ink
+                )
+                Switch(checked = enabled, onCheckedChange = { enabled = it })
+            }
+            StepSlider(
+                label = if (isId) "Arus Cutoff" else "Cutoff Current",
+                valueText = "%.1f A".format(Locale.US, cutoffA),
+                rangeText = "0.0-10.0 A",
+                value = cutoffA,
+                min = 0f,
+                max = 10f,
+                step = 0.1f,
+                enabled = enabled,
+                onValueChange = { cutoffA = it }
+            )
+            if (!isHwcdq) {
+                StepSlider(
+                    label = if (isId) "Waktu Tunda" else "Delay Time",
+                    valueText = if (isId) "${minVal.roundToInt()} mnt" else "${minVal.roundToInt()} min",
+                    rangeText = if (isId) "1-600 mnt" else "1-600 min",
+                    value = minVal,
+                    min = 1f,
+                    max = 600f,
+                    step = 1f,
+                    enabled = enabled,
+                    onValueChange = { minVal = it }
+                )
+            }
+        }
     }
 
     if (showFanCurveDialog) {
@@ -1568,144 +1618,139 @@ fun MonitorScreen(
             mutableFloatStateOf((motorStartSoc ?: t.socPercent.roundToInt()).toFloat().coerceIn(5f, 95f))
         }
         var motorSocTouched by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { showEtaDialog = false },
-            title = { Text(if (isId) "Estimasi Waktu Cas" else "Charge Time Estimate") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isId) {
-                            "Mode Otomatis memakai Est. SOC modul. Aktifkan SOC Motor untuk hasil presisi memakai Ah riil charger."
-                        } else {
-                            "Auto mode uses module Est. SOC. Enable Motor SOC for precise estimates using real delivered Ah."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
-                    OutlinedTextField(
-                        value = capInput,
-                        onValueChange = { s -> capInput = s.filter { it.isDigit() }.take(4) },
-                        label = { Text(if (isId) "Kapasitas baterai (Ah, 0 = mati)" else "Battery capacity (Ah, 0 = off)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(30, 45, 50, 52).forEach { ah ->
-                            val active = capInput.toIntOrNull() == ah
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                    .clickable { capInput = ah.toString() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "$ah Ah",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (active) c.accent else c.inkSecondary,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        ParameterSheet(
+            title = if (isId) "Estimasi Waktu Cas" else "Charge Time Estimate",
+            badgeText = "${capInput.ifBlank { "0" }} Ah -> $targetDraft%",
+            confirmText = if (isId) "Simpan" else "Save",
+            cancelText = if (isId) "Batal" else "Cancel",
+            onDismiss = { showEtaDialog = false },
+            onConfirm = {
+                val parsedCap = capInput.toIntOrNull()?.coerceIn(0, 500) ?: 45
+                onChangeBatteryCapacityAh(parsedCap)
+                onChangeTargetSocPercent(targetDraft)
+                if (!useMotorSoc) {
+                    onSetMotorStartSoc(null)
+                } else if (motorStartSoc == null || motorSocTouched) {
+                    onSetMotorStartSoc(motorSocDraft.roundToInt())
+                }
+                showEtaDialog = false
+            }
+        ) {
+            Text(
+                text = if (isId) {
+                    "Mode Otomatis memakai Est. SOC modul. Aktifkan SOC Motor untuk hasil presisi memakai Ah riil charger."
+                } else {
+                    "Auto mode uses module Est. SOC. Enable Motor SOC for precise estimates using real delivered Ah."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = c.inkSecondary
+            )
+            OutlinedTextField(
+                value = capInput,
+                onValueChange = { s -> capInput = s.filter { it.isDigit() }.take(4) },
+                label = { Text(if (isId) "Kapasitas baterai (Ah, 0 = mati)" else "Battery capacity (Ah, 0 = off)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(30, 45, 50, 52).forEach { ah ->
+                    val active = capInput.toIntOrNull() == ah
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(if (active) c.accentTint else c.panel)
+                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(100.dp))
+                            .clickable { capInput = ah.toString() },
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isId) "Target" else "Target",
+                            text = "$ah Ah",
                             style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                        listOf(80, 90, 100).forEach { pct ->
-                            val active = targetDraft == pct
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                    .clickable { targetDraft = pct },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "$pct%",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (active) c.accent else c.inkSecondary,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = c.divider)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isId) "Kalibrasi SOC Motor (Presisi)" else "Motor SOC Calibration (Precise)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = c.ink
-                            )
-                            Text(
-                                text = if (isId) "Isi angka % di speedometer motor saat ini" else "Enter current % from your bike dashboard",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.inkSecondary
-                            )
-                        }
-                        Switch(
-                            checked = useMotorSoc,
-                            onCheckedChange = { checked ->
-                                useMotorSoc = checked
-                                motorSocTouched = true
-                            }
-                        )
-                    }
-                    if (useMotorSoc) {
-                        StepSlider(
-                            label = if (isId) "SOC Motor Saat Ini" else "Current Motor SOC",
-                            valueText = "${motorSocDraft.roundToInt()}%",
-                            rangeText = "0-95%",
-                            value = motorSocDraft,
-                            min = 0f,
-                            max = 95f,
-                            step = 1f,
-                            onValueChange = {
-                                motorSocDraft = it
-                                motorSocTouched = true
-                            }
+                            color = if (active) c.accent else c.inkSecondary,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                         )
                     }
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val parsedCap = capInput.toIntOrNull()?.coerceIn(0, 500) ?: 45
-                    onChangeBatteryCapacityAh(parsedCap)
-                    onChangeTargetSocPercent(targetDraft)
-                    if (!useMotorSoc) {
-                        onSetMotorStartSoc(null)
-                    } else if (motorStartSoc == null || motorSocTouched) {
-                        onSetMotorStartSoc(motorSocDraft.roundToInt())
-                    }
-                    showEtaDialog = false
-                }) { Text(if (isId) "Simpan" else "Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEtaDialog = false }) { Text(if (isId) "Batal" else "Cancel") }
             }
-        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Target",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkSecondary
+                )
+                listOf(80, 90, 100).forEach { pct ->
+                    val active = targetDraft == pct
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(if (active) c.accentTint else c.panel)
+                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(100.dp))
+                            .clickable { targetDraft = pct },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "$pct%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (active) c.accent else c.inkSecondary,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = c.divider)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isId) "Kalibrasi SOC Motor (Presisi)" else "Motor SOC Calibration (Precise)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.ink
+                    )
+                    Text(
+                        text = if (isId) "Isi angka % di speedometer motor saat ini" else "Enter current % from your bike dashboard",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary
+                    )
+                }
+                Switch(
+                    checked = useMotorSoc,
+                    onCheckedChange = { checked ->
+                        useMotorSoc = checked
+                        motorSocTouched = true
+                    }
+                )
+            }
+            if (useMotorSoc) {
+                StepSlider(
+                    label = if (isId) "SOC Motor Saat Ini" else "Current Motor SOC",
+                    valueText = "${motorSocDraft.roundToInt()}%",
+                    rangeText = "0-95%",
+                    value = motorSocDraft,
+                    min = 0f,
+                    max = 95f,
+                    step = 1f,
+                    onValueChange = {
+                        motorSocDraft = it
+                        motorSocTouched = true
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -1833,62 +1878,29 @@ fun HistoryScreen(
 
         if (days.isEmpty()) {
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 40.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (isId) "Belum ada log tersimpan" else "No logs recorded yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink
-                    )
-                    Text(
-                        text = if (isId) {
-                            "Hubungkan charger di tab Perangkat. Sampel otomatis direkam tiap 5 detik saat mengisi dan tersimpan di SQLite lokal."
-                        } else {
-                            "Connect a charger in Devices. Samples are recorded automatically every 5s while charging and stored locally in SQLite."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary
-                    )
-                }
+                CalmEmptyStateCard(
+                    title = if (isId) "Belum ada log tersimpan" else "No logs recorded yet",
+                    subtitle = if (isId) {
+                        "Hubungkan charger di tab Perangkat. Sampel otomatis direkam tiap 5 detik saat mengisi dan tersimpan di SQLite lokal."
+                    } else {
+                        "Connect a charger in Devices. Samples are recorded automatically every 5s while charging and stored locally in SQLite."
+                    },
+                    iconType = 2
+                )
             }
         } else {
-            // View mode switcher: Per Sesi vs Harian
+            // Spring-sliding pill switcher: Per Sesi vs Harian (Open UI 1147233961)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val tabs = listOf(
-                        HistoryViewMode.SESSIONS to (if (isId) "Per Sesi (${sessions.size})" else "Sessions (${sessions.size})"),
-                        HistoryViewMode.DAILY to (if (isId) "Harian (${days.size})" else "Daily (${days.size})")
-                    )
-                    tabs.forEach { (mode, label) ->
-                        val active = viewMode == mode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) c.accentTint else c.surfaceSoft)
-                                .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                .clickable { viewMode = mode },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (active) c.accent else c.inkSecondary,
-                                maxLines = 1
-                            )
-                        }
+                SlidingSegmentedControl(
+                    options = listOf(
+                        if (isId) "Per Sesi (${sessions.size})" else "Sessions (${sessions.size})",
+                        if (isId) "Harian (${days.size})" else "Daily (${days.size})"
+                    ),
+                    selectedIndex = if (viewMode == HistoryViewMode.SESSIONS) 0 else 1,
+                    onSelect = { idx ->
+                        viewMode = if (idx == 0) HistoryViewMode.SESSIONS else HistoryViewMode.DAILY
                     }
-                }
+                )
             }
 
             if (viewMode == HistoryViewMode.SESSIONS) {
@@ -1896,45 +1908,51 @@ fun HistoryScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isId) "Sesi Pengisian" else "Charge Sessions",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = c.ink
+                            text = if (isId) "SESI PENGISIAN" else "CHARGE SESSIONS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.inkTertiary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 4.dp)
                         )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             sessions.forEach { sess ->
                                 val active = sess.sessionKey == selectedSessionKey
                                 val timeSpan = "${hmFmt.format(Date(sess.startMs))}-${hmFmt.format(Date(sess.endMs))}"
                                 Column(
                                     modifier = Modifier
-                                        .width(188.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .width(204.dp)
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(if (active) c.accentTint else c.surfaceSoft)
-                                        .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                        .border(
+                                            width = if (active) 1.5.dp else 1.dp,
+                                            color = if (active) c.accent else c.divider,
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
                                         .clickable { selectedSessionKey = sess.sessionKey }
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
-                                        text = "${sess.dayKey}  $timeSpan",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "${sess.dayKey} · $timeSpan",
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (active) c.accent else c.ink,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "DC %.2f | AC %.2f kWh".format(Locale.US, sess.energyWh / 1000f, sess.acEnergyWh / 1000f),
+                                        text = "DC %.2f · AC %.2f kWh".format(Locale.US, sess.energyWh / 1000f, sess.acEnergyWh / 1000f),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.inkSecondary,
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = "%.1f Ah  |  %d min  |  %.0f °C".format(Locale.US, sess.chargeAh, sess.durationMin, sess.peakTempC),
+                                        text = "%.1f Ah · %d min · %.0f °C".format(Locale.US, sess.chargeAh, sess.durationMin, sess.peakTempC),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.inkTertiary,
                                         maxLines = 1
@@ -1944,7 +1962,7 @@ fun HistoryScreen(
                                             text = "${ElectricityCost.formatIdr(ElectricityCost.estimateIdr(sess.acEnergyWh, tariffPerKwh))} (AC)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = c.ok,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                     if (sess.faultCount > 0) {
@@ -2014,10 +2032,10 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(100.dp))
                                     .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(100.dp))
                                     .clickable { selectedMetric = metric },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -2043,7 +2061,8 @@ fun HistoryScreen(
                             Text(
                                 text = if (isId) "Grafik Sesi $sessLabel" else "Session $sessLabel",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = c.inkSecondary
+                                color = c.inkSecondary,
+                                modifier = Modifier.padding(start = 4.dp)
                             )
                         }
                         TelemetryLineChart(
@@ -2075,30 +2094,36 @@ fun HistoryScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isId) "Ringkasan Harian" else "Daily Summary",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = c.ink
+                            text = if (isId) "RINGKASAN HARIAN" else "DAILY SUMMARY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.inkTertiary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 4.dp)
                         )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             days.forEach { day ->
                                 val active = day.dayKey == selectedDay
                                 Column(
                                     modifier = Modifier
-                                        .width(184.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .width(196.dp)
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(if (active) c.accentTint else c.surfaceSoft)
-                                        .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                        .border(
+                                            width = if (active) 1.5.dp else 1.dp,
+                                            color = if (active) c.accent else c.divider,
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
                                         .clickable {
                                             selectedDay = day.dayKey
                                             selectedHour = null
                                         }
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
                                         text = day.dayKey,
@@ -2107,13 +2132,13 @@ fun HistoryScreen(
                                         color = if (active) c.accent else c.ink
                                     )
                                     Text(
-                                        text = "DC %.2f | AC %.2f kWh".format(Locale.US, day.energyWh / 1000f, day.acEnergyWh / 1000f),
+                                        text = "DC %.2f · AC %.2f kWh".format(Locale.US, day.energyWh / 1000f, day.acEnergyWh / 1000f),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.inkSecondary,
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = "%.1f Ah  |  %d min  |  %.0f °C".format(Locale.US, day.chargeAh, day.durationMin, day.peakTempC),
+                                        text = "%.1f Ah · %d min · %.0f °C".format(Locale.US, day.chargeAh, day.durationMin, day.peakTempC),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.inkTertiary,
                                         maxLines = 1
@@ -2123,7 +2148,7 @@ fun HistoryScreen(
                                             text = "${ElectricityCost.formatIdr(ElectricityCost.estimateIdr(day.acEnergyWh, tariffPerKwh))} (AC)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = c.ok,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                     if (day.faultCount > 0) {
@@ -2193,10 +2218,10 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(100.dp))
                                     .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(100.dp))
                                     .clickable { selectedMetric = metric },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -2216,7 +2241,15 @@ fun HistoryScreen(
                 if (hourlyList.isNotEmpty()) {
                     item {
                         val maxVal = hourlyList.maxOfOrNull { it.metricValue(selectedMetric) }?.coerceAtLeast(1f) ?: 1f
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(c.surfaceSoft)
+                                .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
                                 text = if (isId) "Detail Per Jam (00:00-23:59)" else "Hourly Breakdown (00:00-23:59)",
                                 style = MaterialTheme.typography.titleMedium,
@@ -2236,9 +2269,9 @@ fun HistoryScreen(
                                     Column(
                                         modifier = Modifier
                                             .width(58.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (active) c.accentTint else c.surfaceSoft)
-                                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (active) c.accentTint else c.panel)
+                                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(12.dp))
                                             .clickable { selectedHour = bucket.hour }
                                             .padding(vertical = 8.dp, horizontal = 4.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2253,7 +2286,7 @@ fun HistoryScreen(
                                             modifier = Modifier
                                                 .width(18.dp)
                                                 .height(barH)
-                                                .clip(RoundedCornerShape(4.dp))
+                                                .clip(RoundedCornerShape(6.dp))
                                                 .background(if (bucket.faultCount > 0) c.error else c.accent)
                                         )
                                         Text(
@@ -2277,7 +2310,8 @@ fun HistoryScreen(
                             Text(
                                 text = if (isId) "Grafik Jam $hLabel" else "Hour $hLabel",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = c.inkSecondary
+                                color = c.inkSecondary,
+                                modifier = Modifier.padding(start = 4.dp)
                             )
                         }
                         TelemetryLineChart(
@@ -2425,440 +2459,438 @@ fun SettingsScreen(
             }
         }
 
-        // Display & Language
+        // Display & Language (grouped card)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (isId) "Tampilan & Bahasa" else "Display & Language",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.ink
+                    text = if (isId) "TAMPILAN & BAHASA" else "DISPLAY & LANGUAGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.inkTertiary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp)
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceSoft)
+                        .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Mode Gelap" else "Dark Theme",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (isId) "Nyaman untuk garasi redup" else "Comfortable in dim workshops",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = darkTheme,
-                        onCheckedChange = onToggleTheme,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent
-                        )
-                    )
-                }
-                HorizontalDivider(color = c.divider)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Layar Tetap Menyala" else "Keep Screen On",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (isId) "Cegah layar tidur saat memantau charging" else "Prevents screen timeout while monitoring",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = keepScreenOn,
-                        onCheckedChange = onToggleKeepScreenOn,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent
-                        )
-                    )
-                }
-                HorizontalDivider(color = c.divider)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Tampilan Baterai SOC" else "Battery Visual Card",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (isId) "Grafis baterai besar + animasi ngecas di Monitor" else "Large battery gauge with charging animation in Monitor",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = showBatteryVisual,
-                        onCheckedChange = onToggleBatteryVisual,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent
-                        )
-                    )
-                }
-                HorizontalDivider(color = c.divider)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (isId) "Bahasa" else "Language",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.ink
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppLang.entries.forEach { option ->
-                            val active = option == lang
-                            Box(
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                    .clickable { onToggleLang(option) }
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (option == AppLang.ID) "ID" else "EN",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (active) c.accent else c.inkSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item { HorizontalDivider(color = c.divider) }
-
-        // Connection, Safety & Background Alerts
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (isId) "Koneksi & Keselamatan" else "Connection & Safety",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.ink
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Sambung Otomatis" else "Auto-Reconnect",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (isId) "Hubungkan ulang ke charger terakhir saat app dibuka" else "Reconnect to last charger on app launch",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = autoReconnect,
-                        onCheckedChange = onToggleAutoReconnect,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent
-                        )
-                    )
-                }
-                HorizontalDivider(color = c.divider)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Kunci Baca-Saja saat konek" else "Read-Only Lock on connect",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (isId) "Mencegah perintah terkirim tidak sengaja" else "Prevents accidental writes on connect",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = defaultReadOnly,
-                        onCheckedChange = onToggleDefaultReadOnly,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent
-                        )
-                    )
-                }
-                HorizontalDivider(color = c.divider)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Pantau di Latar & Notifikasi" else "Background Monitor & Alerts",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (isId) "Tetap rekam log SQLite saat layar mati + notif selesai/fault" else "Keep SQLite logging with screen off + finish/fault alerts",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = bgMonitor,
-                        onCheckedChange = onToggleBgMonitor,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent
-                        )
-                    )
-                }
-                HorizontalDivider(color = c.divider)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isId) "Kontrol Kipas PWM Eksternal" else "External PWM Fan Control",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (isId) {
-                                "Tampilkan kurva kipas & mode hening di Monitor (khusus modul dengan board kipas PWM)"
-                            } else {
-                                "Show fan curve & silent mode in Monitor (only for modded PWM fan boards)"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = showFanControl,
-                        onCheckedChange = onToggleFanControl,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent
-                        )
-                    )
-                }
-            }
-        }
-
-        item { HorizontalDivider(color = c.divider) }
-
-        // Electricity Tariff & Local Storage
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (isId) "Biaya & Penyimpanan Lokal" else "Cost & Local Storage",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.ink
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = if (isId) "Tarif Listrik (Rp/kWh)" else "Electricity Tariff (Rp/kWh)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.ink
-                        )
-                        Text(
-                            text = if (tariffPerKwh > 0) "${ElectricityCost.formatIdr(tariffPerKwh.toLong())}/kWh" else (if (isId) "Nonaktif" else "Off"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (tariffPerKwh > 0) c.accent else c.inkSecondary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    val presets = listOf(0 to (if (isId) "Mati" else "Off"), 1445 to "1.445", 1700 to "1.700")
-                    val isCustom = tariffPerKwh > 0 && presets.none { it.first == tariffPerKwh }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        presets.forEach { (rate, label) ->
-                            val active = tariffPerKwh == rate
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                    .clickable { onChangeTariffPerKwh(rate) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (active) c.accent else c.inkSecondary
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isCustom) c.accentTint else c.surfaceSoft)
-                                .border(1.dp, if (isCustom) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                .clickable { showTariffDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isId) "Kustom" else "Custom",
+                                text = if (isId) "Mode Gelap" else "Dark Theme",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) "Nyaman untuk garasi redup" else "Comfortable in dim workshops",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isCustom) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isCustom) c.accent else c.inkSecondary
+                                color = c.inkSecondary
                             )
                         }
+                        Switch(
+                            checked = darkTheme,
+                            onCheckedChange = onToggleTheme,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent
+                            )
+                        )
                     }
-                }
-                HorizontalDivider(color = c.divider)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(color = c.divider)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Layar Tetap Menyala" else "Keep Screen On",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) "Cegah layar tidur saat memantau charging" else "Prevents screen timeout while monitoring",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        Switch(
+                            checked = keepScreenOn,
+                            onCheckedChange = onToggleKeepScreenOn,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = c.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Tampilan Baterai SOC" else "Battery Visual Card",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) "Grafis baterai besar + animasi ngecas di Monitor" else "Large battery gauge with charging animation in Monitor",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        Switch(
+                            checked = showBatteryVisual,
+                            onCheckedChange = onToggleBatteryVisual,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = c.divider)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isId) "Kapasitas Baterai (ETA)" else "Battery Capacity (ETA)",
+                            text = if (isId) "Bahasa" else "Language",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.ink
                         )
-                        Text(
-                            text = if (batteryCapacityAh > 0) "$batteryCapacityAh Ah" else (if (isId) "Nonaktif" else "Off"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (batteryCapacityAh > 0) c.accent else c.inkSecondary,
-                            fontWeight = FontWeight.SemiBold
+                        SlidingSegmentedControl(
+                            options = listOf("Indonesia", "English"),
+                            selectedIndex = if (lang == AppLang.ID) 0 else 1,
+                            onSelect = { idx ->
+                                onToggleLang(if (idx == 0) AppLang.ID else AppLang.EN)
+                            }
                         )
                     }
-                    val capPresets = listOf(0 to (if (isId) "Mati" else "Off"), 30 to "30 Ah", 45 to "45 Ah", 50 to "50 Ah")
-                    val isCapCustom = batteryCapacityAh > 0 && capPresets.none { it.first == batteryCapacityAh }
+                }
+            }
+        }
+
+        // Connection, Safety & Background Alerts (grouped card)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (isId) "KONEKSI & KESELAMATAN" else "CONNECTION & SAFETY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.inkTertiary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceSoft)
+                        .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        capPresets.forEach { (ah, label) ->
-                            val active = batteryCapacityAh == ah
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Sambung Otomatis" else "Auto-Reconnect",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) "Hubungkan ulang ke charger terakhir saat app dibuka" else "Reconnect to last charger on app launch",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        Switch(
+                            checked = autoReconnect,
+                            onCheckedChange = onToggleAutoReconnect,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = c.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Kunci Baca-Saja saat konek" else "Read-Only Lock on connect",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) "Mencegah perintah terkirim tidak sengaja" else "Prevents accidental writes on connect",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        Switch(
+                            checked = defaultReadOnly,
+                            onCheckedChange = onToggleDefaultReadOnly,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = c.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Pantau di Latar & Notifikasi" else "Background Monitor & Alerts",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) "Tetap rekam log SQLite saat layar mati + notif selesai/fault" else "Keep SQLite logging with screen off + finish/fault alerts",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        Switch(
+                            checked = bgMonitor,
+                            onCheckedChange = onToggleBgMonitor,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = c.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isId) "Kontrol Kipas PWM Eksternal" else "External PWM Fan Control",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (isId) {
+                                    "Tampilkan kurva kipas & mode hening di Monitor (khusus modul dengan board kipas PWM)"
+                                } else {
+                                    "Show fan curve & silent mode in Monitor (only for modded PWM fan boards)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.inkSecondary
+                            )
+                        }
+                        Switch(
+                            checked = showFanControl,
+                            onCheckedChange = onToggleFanControl,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onAccent,
+                                checkedTrackColor = c.accent
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Electricity Tariff & Local Storage (grouped card)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (isId) "BIAYA & PENYIMPANAN LOKAL" else "COST & LOCAL STORAGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.inkTertiary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceSoft)
+                        .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isId) "Tarif Listrik (Rp/kWh)" else "Electricity Tariff (Rp/kWh)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (tariffPerKwh > 0) "${ElectricityCost.formatIdr(tariffPerKwh.toLong())}/kWh" else (if (isId) "Nonaktif" else "Off"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (tariffPerKwh > 0) c.accent else c.inkSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        val presets = listOf(0 to (if (isId) "Mati" else "Off"), 1445 to "1.445", 1700 to "1.700")
+                        val isCustom = tariffPerKwh > 0 && presets.none { it.first == tariffPerKwh }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            presets.forEach { (rate, label) ->
+                                val active = tariffPerKwh == rate
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(100.dp))
+                                        .background(if (active) c.accentTint else c.panel)
+                                        .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(100.dp))
+                                        .clickable { onChangeTariffPerKwh(rate) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (active) c.accent else c.inkSecondary
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                    .clickable { onChangeBatteryCapacityAh(ah) },
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(if (isCustom) c.accentTint else c.panel)
+                                    .border(1.dp, if (isCustom) c.accent else c.divider, RoundedCornerShape(100.dp))
+                                    .clickable { showTariffDialog = true },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = label,
+                                    text = if (isId) "Kustom" else "Custom",
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (active) c.accent else c.inkSecondary,
+                                    fontWeight = if (isCustom) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isCustom) c.accent else c.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = c.divider)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isId) "Kapasitas Baterai (ETA)" else "Battery Capacity (ETA)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.ink
+                            )
+                            Text(
+                                text = if (batteryCapacityAh > 0) "$batteryCapacityAh Ah" else (if (isId) "Nonaktif" else "Off"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (batteryCapacityAh > 0) c.accent else c.inkSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        val capPresets = listOf(0 to (if (isId) "Mati" else "Off"), 30 to "30 Ah", 45 to "45 Ah", 50 to "50 Ah")
+                        val isCapCustom = batteryCapacityAh > 0 && capPresets.none { it.first == batteryCapacityAh }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            capPresets.forEach { (ah, label) ->
+                                val active = batteryCapacityAh == ah
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(100.dp))
+                                        .background(if (active) c.accentTint else c.panel)
+                                        .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(100.dp))
+                                        .clickable { onChangeBatteryCapacityAh(ah) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (active) c.accent else c.inkSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(if (isCapCustom) c.accentTint else c.panel)
+                                    .border(1.dp, if (isCapCustom) c.accent else c.divider, RoundedCornerShape(100.dp))
+                                    .clickable { showCapacityDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isId) "Kustom" else "Custom",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isCapCustom) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isCapCustom) c.accent else c.inkSecondary,
                                     maxLines = 1
                                 )
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isCapCustom) c.accentTint else c.surfaceSoft)
-                                .border(1.dp, if (isCapCustom) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                .clickable { showCapacityDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isId) "Kustom" else "Custom",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isCapCustom) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isCapCustom) c.accent else c.inkSecondary,
-                                maxLines = 1
-                            )
-                        }
                     }
-                }
-                HorizontalDivider(color = c.divider)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isId) "Retensi Log SQLite Lokal" else "Local SQLite Retention",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.ink
-                    )
-                    val options = listOf(30 to (if (isId) "30 Hari" else "30 Days"), 90 to (if (isId) "90 Hari" else "90 Days"), 0 to (if (isId) "Semua" else "Keep All"))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        options.forEach { (daysVal, label) ->
-                            val active = retentionDays == daysVal
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) c.accentTint else c.surfaceSoft)
-                                    .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(8.dp))
-                                    .clickable { onChangeRetentionDays(daysVal) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (active) c.accent else c.inkSecondary
-                                )
-                            }
-                        }
+                    HorizontalDivider(color = c.divider)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isId) "Retensi Log SQLite Lokal" else "Local SQLite Retention",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        val retValues = listOf(30, 90, 0)
+                        val retLabels = listOf(
+                            if (isId) "30 Hari" else "30 Days",
+                            if (isId) "90 Hari" else "90 Days",
+                            if (isId) "Semua" else "Keep All"
+                        )
+                        val retIdx = retValues.indexOf(retentionDays).coerceAtLeast(0)
+                        SlidingSegmentedControl(
+                            options = retLabels,
+                            selectedIndex = retIdx,
+                            onSelect = { idx -> onChangeRetentionDays(retValues[idx]) }
+                        )
                     }
                 }
             }
         }
-
-        item { HorizontalDivider(color = c.divider) }
 
         // Dedicated App Update Card + Auto-Check Toggle + GitHub Repo Link
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(c.surfaceSoft)
-                    .border(1.dp, if (pendingUpdateTag != null) c.accent else c.divider, RoundedCornerShape(8.dp))
+                    .border(1.dp, if (pendingUpdateTag != null) c.accent else c.divider, RoundedCornerShape(16.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -2874,7 +2906,7 @@ fun SettingsScreen(
                             color = c.ink
                         )
                         Text(
-                            text = "${GitHubUpdateChecker.DEFAULT_REPO}  |  v$appVersion",
+                            text = "${GitHubUpdateChecker.DEFAULT_REPO} · v$appVersion",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.inkSecondary
                         )
@@ -2967,9 +2999,9 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(c.surfaceSoft)
-                    .border(1.dp, c.divider, RoundedCornerShape(8.dp))
+                    .border(1.dp, c.divider, RoundedCornerShape(16.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -3038,13 +3070,13 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(c.panel)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "LibreCAN v$appVersion  |  GPL-3.0",
+                    text = "LibreCAN v$appVersion · GPL-3.0",
                     style = MaterialTheme.typography.labelLarge,
                     color = c.ink,
                     fontWeight = FontWeight.SemiBold
@@ -3160,8 +3192,9 @@ private fun RecordedFaultsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(c.errorBg)
+            .border(1.dp, c.error.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -3183,11 +3216,134 @@ private fun RecordedFaultsCard(
 }
 
 @Composable
-private fun MetricItem(label: String, value: String) {
+private fun MetricWell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
     val c = LocalLibreCanColors.current
-    Column {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
-        Text(text = value, style = MaterialTheme.typography.titleMedium, color = c.ink)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.panel)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = c.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ParameterSheet(
+    title: String,
+    badgeText: String? = null,
+    badgeIsDestructive: Boolean = false,
+    confirmText: String,
+    cancelText: String,
+    confirmIsDestructive: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val c = LocalLibreCanColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = c.surfaceSoft,
+        contentColor = c.ink,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(color = c.cardBorder)
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = c.ink,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (badgeIsDestructive) c.error else c.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(if (badgeIsDestructive) c.errorBg else c.accentTint)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                content()
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(100.dp),
+                    border = BorderStroke(1.dp, c.cardBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text(cancelText, color = c.ink)
+                }
+                Button(
+                    onClick = onConfirm,
+                    shape = RoundedCornerShape(100.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (confirmIsDestructive) c.error else c.accent,
+                        contentColor = c.onAccent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text(confirmText)
+                }
+            }
+        }
     }
 }
 

@@ -2,10 +2,10 @@
 
 [English](README.md) | [Bahasa Indonesia](README.id.md)
 
-**Aplikasi Android native 1,24 MB untuk charger EV Huawei (`CAN-Control` & `HW Smart Charger`). 100% BLE lokal, tanpa telemetri cloud, tanpa GPS.**
+**Aplikasi Android native 1,30 MB untuk charger EV Huawei (`CAN-Control` & `HW Smart Charger`). 100% BLE lokal, tanpa telemetri cloud, tanpa GPS.**
 
 [![Rilis Terbaru](https://img.shields.io/github/v/release/binolus/LibreCAN?style=flat-square&color=0070D5)](https://github.com/binolus/LibreCAN/releases/latest)
-[![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.24_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
+[![Ukuran APK](https://img.shields.io/badge/Ukuran_APK-1.30_MB-137333?style=flat-square)](https://github.com/binolus/LibreCAN/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B_(API_26)-262626?style=flat-square)](#cara-pasang)
 [![Telemetri](https://img.shields.io/badge/Telemetri_Cloud-Nihil-137333?style=flat-square)](#privasi-dan-izin)
 [![Lisensi: GPL v3](https://img.shields.io/badge/Lisensi-GPLv3-262626?style=flat-square)](LICENSE)
@@ -24,9 +24,9 @@
 
 Aplikasi bawaan modul BLE charger Huawei umumnya berat, mengirim telemetri ke server, atau repot saat menyambung ulang. LibreCAN ditulis ulang dari nol dengan Kotlin + Jetpack Compose khusus untuk kontrol BLE lokal.
 
-| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.1) |
+| | CAN-Control (v2.2.6) | HW Smart Charger | LibreCAN (v2.2) |
 |---|---|---|---|
-| **Ukuran APK** | 103,37 MB (WeChat Mini Program) | 9,46 MB (Flutter + HMS ScanKit) | **1,24 MB** (Native Kotlin) |
+| **Ukuran APK** | 103,37 MB (WeChat Mini Program) | 9,46 MB (Flutter + HMS ScanKit) | **1,30 MB** (Native Kotlin) |
 | **Cloud / GPS** | WebSocket `cancontrol.cn` + unggah GPS | Panggil API `niub.cc` | **Tidak ada** |
 | **Koneksi** | Pindai BLE (`FFF0`) | Harus scan QR layar tiap buka app | **Auto-deteksi BLE + Auto-Reconnect** (opsional tempel MAC/QR) |
 | **Izin** | 25 izin (kamera, kontak, mik, GPS) | Kamera, penyimpanan, Bluetooth | BLE saja (+ notif/updater opsional) |
@@ -38,7 +38,7 @@ Aplikasi bawaan modul BLE charger Huawei umumnya berat, mengirim telemetri ke se
 
 - **BLE Multi-Protokol**: Mendeteksi otomatis `CAN-Control` (`CAN_`, `CEV_`, `ODM_` di `0xFFF0`) dan `HW Smart Charger` (`HWCDQBLE_NIUB` / Mfg `0x6666` di `0xFFE1`), serta membaca batas tegangan, arus, dan daya langsung dari firmware charger.
 - **Telemetri Live & kWh DC/AC**: Tegangan, arus, daya, frekuensi, efisiensi, dua suhu, `Est. SOC` + visual baterai animasi, akumulasi **kWh DC & AC**, estimasi biaya listrik (`Rp/kWh` berbasis AC), serta **Est. Selesai** (Otomatis atau Presisi SOC motor yang tetap tersimpan saat reconnect).
-- **Kontrol Aman**: **Kunci Baca-Saja** aktif saat konek, konfirmasi sebelum nyala/mati output, serta slider apply-on-confirm untuk **Preset 1-4**, **Two-Stage**, **Batas Daya**, **Soft Start**, dan **Mati Otomatis Saat Cutoff** (jalan mandiri di firmware charger).
+- **Kontrol Aman**: **Kunci Baca-Saja** aktif saat konek, konfirmasi bottom sheet sebelum nyala/mati output, serta bottom sheet slider berskala penggaris (*apply-on-confirm*) untuk **Preset 1-4**, **Two-Stage**, **Batas Daya**, **Soft Start**, dan **Mati Otomatis Saat Cutoff** (jalan mandiri di firmware charger).
 - **Decoder Fault & Riwayat Lokal**: Peringatan fault `HW48XX`/`ZX48XX` yang mudah dibaca, grafik interaktif geser/zoom (`1x/2x/4x`) mode **Per Sesi** & **Harian**, perekaman latar belakang opsional + notifikasi selesai/fault, dan ekspor CSV.
 - **Lainnya**: Label kustom perangkat & preset, Editor Kurva Kipas PWM opsional (CAN-Control), salin log diagnostik BLE, tema Terang/Gelap, bahasa ID/EN, dan updater GitHub Releases di dalam aplikasi.
 
@@ -46,7 +46,7 @@ Aplikasi bawaan modul BLE charger Huawei umumnya berat, mengirim telemetri ke se
 
 ## Cara Pasang
 
-1. Unduh `LibreCAN-v2.1.apk` di [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
+1. Unduh `LibreCAN-v2.2.apk` di [GitHub Releases](https://github.com/binolus/LibreCAN/releases/latest).
 2. Pasang di Android 8.0+ (API 26+) dan izinkan Bluetooth (Android 12+ tidak meminta izin lokasi).
 3. Nyalakan charger `CAN_`/`CEV_`/`ODM_` atau `HWCDQBLE_NIUB`, lalu tekan **Pindai Perangkat** (atau tempel alamat MAC / teks QR lewat **Hubungkan via MAC / Teks QR**).
 

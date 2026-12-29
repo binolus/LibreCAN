@@ -37,7 +37,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.local.librecan.data.ChartMetric
@@ -66,14 +68,24 @@ fun TelemetryLineChart(
     modifier: Modifier = Modifier
 ) {
     val c = LocalLibreCanColors.current
+    val haptic = LocalHapticFeedback.current
     val isId = lang == AppLang.ID
     if (samples.size < 2) {
-        Text(
-            text = emptyText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.inkSecondary,
-            modifier = modifier.padding(vertical = 28.dp)
-        )
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(c.surfaceSoft)
+                .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = emptyText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.inkSecondary
+            )
+        }
         return
     }
 
@@ -97,8 +109,13 @@ fun TelemetryLineChart(
     val avg = remember(values) { values.average().toFloat() }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(c.surfaceSoft)
+            .border(1.dp, c.divider, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Summary + Zoom selector (1x / 2x / 4x)
         Row(
@@ -107,7 +124,7 @@ fun TelemetryLineChart(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Min ${"%.1f".format(Locale.US, rawMin)}  |  Avg ${"%.1f".format(Locale.US, avg)}  |  Max ${"%.1f".format(Locale.US, rawMax)} ${metric.unit}",
+                text = "Min ${"%.1f".format(Locale.US, rawMin)} · Avg ${"%.1f".format(Locale.US, avg)} · Max ${"%.1f".format(Locale.US, rawMax)} ${metric.unit}",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.inkSecondary,
                 modifier = Modifier.weight(1f)
@@ -117,16 +134,21 @@ fun TelemetryLineChart(
                     val active = zoomFactor == z
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (active) c.accentTint else c.surfaceSoft)
-                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(6.dp))
-                            .clickable { zoomFactor = z }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(if (active) c.accentTint else c.panel)
+                            .border(1.dp, if (active) c.accent else c.divider, RoundedCornerShape(100.dp))
+                            .clickable {
+                                if (zoomFactor != z) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    zoomFactor = z
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "${z}x",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (active) c.accent else c.inkSecondary
                         )
@@ -135,16 +157,16 @@ fun TelemetryLineChart(
             }
         }
 
-        // Inspected point banner (shown when user taps or scrubs the chart)
+        // Inspected point pill banner (Open UI 1057392718 Gentler Streak style)
         val picked = selectedIdx?.let { samples.getOrNull(it) }
         if (picked != null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(if (picked.faultCode > 0) c.errorBg else c.panel)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -155,17 +177,25 @@ fun TelemetryLineChart(
                         text = "${timeFmt.format(Date(picked.timestampMs))}  ·  ${"%.1f".format(Locale.US, metric.extract(picked))} ${metric.unit}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (picked.faultCode > 0) c.error else c.ink
+                        color = if (picked.faultCode > 0) c.error else c.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(if (picked.faultCode > 0) c.surfaceSoft else c.accentTint)
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                     Text(
                         text = if (isId) "Tutup" else "Clear",
                         style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
                         color = c.accent,
-                        modifier = Modifier.clickable { selectedIdx = null }
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .clickable { selectedIdx = null }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
                 Text(
-                    text = "%.1f V  ·  %.1f A  ·  %.0f W  ·  %.0f °C".format(
+                    text = "%.1f V · %.1f A · %.0f W · %.0f °C".format(
                         Locale.US,
                         picked.outputVoltage,
                         picked.outputCurrent,
@@ -218,7 +248,11 @@ fun TelemetryLineChart(
                             detectTapGestures { pos ->
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val frac = (pos.x / w).coerceIn(0f, 1f)
-                                selectedIdx = (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                                val next = (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                                if (selectedIdx != next) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedIdx = next
+                                }
                             }
                         }
                         .pointerInput(samples.size) {
@@ -226,7 +260,10 @@ fun TelemetryLineChart(
                                 change.consume()
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val frac = (change.position.x / w).coerceIn(0f, 1f)
-                                selectedIdx = (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                                val next = (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                                if (selectedIdx != next) {
+                                    selectedIdx = next
+                                }
                             }
                         }
                 } else {
@@ -237,7 +274,11 @@ fun TelemetryLineChart(
                             detectTapGestures { pos ->
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val frac = (pos.x / w).coerceIn(0f, 1f)
-                                selectedIdx = (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                                val next = (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                                if (selectedIdx != next) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedIdx = next
+                                }
                             }
                         }
                 }

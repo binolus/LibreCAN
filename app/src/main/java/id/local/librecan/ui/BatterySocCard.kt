@@ -90,9 +90,9 @@ fun BatterySocCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(c.surfaceSoft)
-            .border(1.dp, c.divider, RoundedCornerShape(8.dp))
+            .border(1.dp, c.divider, RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -113,7 +113,7 @@ fun BatterySocCard(
                 ) {
                     Text(
                         text = "${clampedSoc.roundToInt()}",
-                        fontSize = 36.sp,
+                        fontSize = 34.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-1.0).sp,
                         color = c.ink
@@ -122,22 +122,26 @@ fun BatterySocCard(
                         text = "%",
                         style = MaterialTheme.typography.titleMedium,
                         color = c.inkSecondary,
-                        modifier = Modifier.padding(bottom = 5.dp)
+                        modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
             }
 
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = if (isCharging) {
-                        if (isId) "Mengisi  |  %.0f W".format(Locale.US, outputPowerW)
-                        else "Charging  |  %.0f W".format(Locale.US, outputPowerW)
+                        if (isId) "Mengisi · %.0f W".format(Locale.US, outputPowerW)
+                        else "Charging · %.0f W".format(Locale.US, outputPowerW)
                     } else {
-                        if (isId) "Standby" else "Standby"
+                        if (isId) "Siaga" else "Standby"
                     },
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isCharging) fillColor else c.inkSecondary
+                    color = if (isCharging) fillColor else c.inkSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(if (isCharging) c.okTint else c.panel)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
                 if (!etaText.isNullOrBlank()) {
                     Text(
@@ -153,7 +157,7 @@ fun BatterySocCard(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(52.dp)
         ) {
             val capWidth = 9.dp.toPx()
             val capGap = 4.dp.toPx()
